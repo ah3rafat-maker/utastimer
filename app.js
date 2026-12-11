@@ -3283,7 +3283,7 @@ async function callStaffApi(payload){
   let res;
   try {
     res = await fetch(STAFF_API_PATH, {
-      method: "POST", cache: "no-store", credentials: "omit",
+      method: "POST", cache: "no-store", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
       body: JSON.stringify(payload)
     });
@@ -3291,9 +3291,21 @@ async function callStaffApi(payload){
   let data = null;
   try { data = await res.json(); } catch {}
   if (!res.ok || !data || data.ok !== true) {
-    throw Object.assign(new Error((data && data.error) || "تعذر تنفيذ الطلب على الخادم."), { code: (data && data.code) || "server", status: res.status });
+    throw Object.assign(new Error(staffApiErrorMessage(data, res.status)), { code: (data && typeof data.code === "string" && data.code) || "server", status: res.status });
   }
   return data;
+}
+// رسالة خطأ مقروءة دائمًا: دالتنا ترجع نصًا عربيًا؛ أما أخطاء منصة Vercel (404 / 500 / حماية المعاينة) فتأتي بصيغ أخرى (كائن JSON أو HTML).
+function staffApiErrorMessage(data, status){
+  let raw = "";
+  if (data && typeof data.error === "string") raw = data.error;
+  else if (data && data.error && typeof data.error.message === "string") raw = data.error.message;
+  if (raw && /[\u0600-\u06FF]/.test(raw)) return raw;                       // رسالتنا العربية
+  const tail = ` (HTTP ${status}${raw ? " — " + raw.slice(0, 120) : ""})`;
+  if (status === 404) return "دالة الخادم /api/staff غير موجودة في هذا النشر. تأكد أن المجلدين api و lib رُفعا إلى GitHub ثم أعد النشر." + tail;
+  if (status === 401) return "رفضت Vercel الطلب (غالبًا حماية النشر Deployment Protection للمعاينة)." + tail;
+  if (status >= 500) return "تعطّلت دالة الخادم قبل تنفيذ الطلب. راجع Vercel ← Logs، وتأكد من رفع lib و package.json وضبط FIREBASE_SERVICE_ACCOUNT." + tail;
+  return "تعذر تنفيذ الطلب على الخادم." + tail;
 }
 function setStaffStatus(msg, isError){
   const el = document.getElementById("staffMgmtStatus");
