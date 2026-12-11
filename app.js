@@ -40,8 +40,25 @@ const ROLE_LABELS = {
 };
 const ROLE_KEYS = ["owner", "deputy", "chair", "dean", "member"];
 const MANAGER_ROLES = ["owner", "deputy"];
-const STATS_ROLES = ["owner", "deputy", "chair", "dean"];
-const NOTES_WRITE_ROLES = ["owner", "deputy", "member"];
+// صلاحيات الأدوار القابلة للضبط من مدير النظام (مستند settings/permissions بمفاتيح مسطّحة مثل chair_stats).
+// ما تفرضه قواعد Firestore فعليًا: stats (قراءة بيانات الإحصائيات) و notesRead / notesWrite. أما exportPdf / exportXlsx فتحكم الواجهة فقط
+// (من يقرأ البيانات يستطيع تقنيًا تصديرها بأدواته الخاصة).
+const PERM_ITEMS = [
+  ["stats", "عرض الإحصائيات والتقارير"],
+  ["exportPdf", "طباعة التقرير وتنزيله (PDF)"],
+  ["exportXlsx", "تنزيل ملفات Excel و CSV"],
+  ["notesRead", "عرض ملاحظات اللجنة"],
+  ["notesWrite", "كتابة ملاحظات اللجنة"]
+];
+const PERM_ROLE_COLS = ["deputy", "chair", "dean", "member"];
+const PERM_DEFAULTS = {   // يجب أن تطابق permDefault() في firestore.rules
+  deputy: { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 1 },
+  chair:  { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0 },
+  dean:   { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0 },
+  member: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 1 }
+};
+let rolePerms = {};
+let permsUnsubscribe = null;
 const NOTE_TYPES = {
   primary_absent: "غياب مراقب أساسي",
   reserve_absent: "غياب مراقب احتياطي",
@@ -258,8 +275,22 @@ function staffSessionActive(){
 function adminSessionActive(){
   return staffSessionActive() && MANAGER_ROLES.includes(adminRole);
 }
-function sessionCanViewStats(){ return staffSessionActive() && STATS_ROLES.includes(adminRole); }
-function sessionCanWriteNotes(){ return staffSessionActive() && NOTES_WRITE_ROLES.includes(adminRole); }
+function permValue(role, key){
+  const k = role + "_" + key;
+  if (Object.prototype.hasOwnProperty.call(rolePerms, k) && typeof rolePerms[k] === "boolean") return rolePerms[k];
+  return !!(PERM_DEFAULTS[role] && PERM_DEFAULTS[role][key]);
+}
+// صلاحية الجلسة الحالية: المدير كل شيء؛ غيره حسب مصفوفة الصلاحيات (والافتراضي إن لم تُضبط).
+function can(key){
+  if (!staffSessionActive()) return false;
+  if (adminRole === "owner") return true;
+  if (key === "notesRead" || key === "notesAny") return permValue(adminRole, "notesRead") || permValue(adminRole, "notesWrite");
+  if (key === "exportPdf" || key === "exportXlsx") return permValue(adminRole, "stats") && permValue(adminRole, key);
+  return permValue(adminRole, key);
+}
+function sessionCanViewStats(){ return can("stats"); }
+function sessionCanWriteNotes(){ return can("notesWrite"); }
+function sessionCanReadNotes(){ return can("notesRead"); }
 function sessionIsOwner(){ return staffSessionActive() && adminRole === "owner"; }
 function supportSessionActive(){
   return !!(supportAccessGranted || adminSessionActive());
@@ -342,6 +373,8 @@ async function handleAuthStateChanged(user){
   adminUserEmail = email;
   adminRole = ident.role;
   adminName = ident.name;
+  await loadPermsOnce();                 // الصلاحيات قبل رسم الواجهة كي لا تظهر أقسام ثم تختفي
+  if (serial !== authStateSerial) return;
   setCloudStatus(`متصل بالمزامنة السحابية: ${ident.name} (${ROLE_LABELS[ident.role]})`);
   syncAuthDependentUi();
 }
@@ -2271,6 +2304,8 @@ function adminLogout(){
   adminName = "";
   if (staffUnsubscribe) { try { staffUnsubscribe(); } catch {} staffUnsubscribe = null; }
   if (notesUnsubscribe) { try { notesUnsubscribe(); } catch {} notesUnsubscribe = null; }
+  if (permsUnsubscribe) { try { permsUnsubscribe(); } catch {} permsUnsubscribe = null; }
+  rolePerms = {};
   committeeNotesCache = [];
   stopHallLocksListener();
   const u = cloudAuth && cloudAuth.currentUser;
@@ -2325,6 +2360,9 @@ function applyRoleVisibility(){
     const allowed = String(el.dataset.roles || "").split(",").map(x => x.trim());
     el.classList.toggle("hidden", !allowed.includes(adminRole));
   });
+  document.querySelectorAll("[data-perm]").forEach(el => el.classList.toggle("hidden", !can(el.dataset.perm)));
+  const noteForm = document.getElementById("noteFormCard");
+  if (noteForm) noteForm.classList.toggle("hidden", !can("notesWrite"));
 }
 function paintAdminIdentity(){
   const box = document.getElementById("adminIdentity");
@@ -2334,9 +2372,9 @@ function paintAdminIdentity(){
   if (out) out.classList.toggle("hidden", !on);
 }
 function defaultSectionForRole(){
-  if (adminRole === "member") return "committee-notes";
-  if (adminRole === "chair" || adminRole === "dean") return "statistics";
-  return "exam-file";
+  // أول قسم ظاهر في الشريط الجانبي لهذا الدور
+  const first = [...document.querySelectorAll("[data-settings-section-target]")].find(b => !b.classList.contains("hidden"));
+  return first ? first.dataset.settingsSectionTarget : "exam-file";
 }
 function applyAdminPanelVisibility(){
   const login = document.getElementById("loginPanel");
@@ -2355,7 +2393,8 @@ function applyAdminPanelVisibility(){
       purgeLegacySecretsIfNeeded();
       populateEditDates();
     }
-    if (sessionCanWriteNotes()) { startNotesListener(); initNoteForm(); }
+    startPermsListener();
+    if (sessionCanReadNotes()) { startNotesListener(); initNoteForm(); }
     if (sessionCanViewStats() && window.UTASStatsUI) window.UTASStatsUI.onAdminReady();
     if (showSettingsSectionFn) showSettingsSectionFn(localStorage.getItem("finalExamTimer.settings.activeSection") || defaultSectionForRole());
     resetAdminInactivity();
@@ -2720,7 +2759,7 @@ function initSettingsSidebar(){
   function roleAllows(name){
     if (!adminRole) return true;   // قبل الدخول اللوحة مخفية أصلًا
     const b = buttons.find(x => x.dataset.settingsSectionTarget === name);
-    return !!b && String(b.dataset.roles || "").split(",").map(x => x.trim()).includes(adminRole);
+    return !!b && !b.classList.contains("hidden");   // الإخفاء يحسبه applyRoleVisibility من الدور والصلاحيات
   }
   function showSection(name){
     if (!sections.some(s => s.dataset.settingsSection === name) || !roleAllows(name)) name = defaultSectionForRole();
@@ -3131,9 +3170,14 @@ async function applySelectedStudentCountUpdates(){
 const REPORT_SETTING_FIELDS = {
   supportChairName: "supportChairNameInput",
   supportChairTitle: "supportChairTitleInput",
+  supportDeputyName: "supportDeputyNameInput",
+  supportDeputyTitle: "supportDeputyTitleInput",
   reportApprover2Name: "reportApprover2NameInput",
   reportApprover2Title: "reportApprover2TitleInput"
 };
+function reportModel(){ return window.UTASReportModel || null; }
+// خانات الموقّعين: reportSign<Slot> (اختيار الشخص) و reportShowTitle<Slot> (إظهار المسمّى)
+function reportSlots(){ const M = reportModel(); return M ? M.SIGN_SLOTS : []; }
 function getReportSetting(key){
   const cloud = cloudSettingsCache && cloudSettingsCache[key];
   if (cloud !== undefined && cloud !== null) return String(cloud);
@@ -3145,6 +3189,17 @@ function getReportSetting(key){
 }
 function fillReportSettingInputs(){
   Object.entries(REPORT_SETTING_FIELDS).forEach(([key, id]) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = getReportSetting(key); });
+  const M = reportModel();
+  if (!M) return;
+  M.SIGN_SLOTS.forEach(sl => {
+    const sel = document.getElementById(`reportSign${sl.key}Sel`);
+    if (sel) {
+      if (!sel.options.length) sel.innerHTML = M.SIGN_PEOPLE.map(([v, t]) => `<option value="${v}">${escapeHtml(t)}</option>`).join("");
+      if (document.activeElement !== sel) { const v = getReportSetting("reportSign" + sl.key); sel.value = M.SIGN_PEOPLE.some(x => x[0] === v) ? v : sl.dflt; }
+    }
+    const cb = document.getElementById(`reportShowTitle${sl.key}`);
+    if (cb && document.activeElement !== cb) { const v = getReportSetting("reportShowTitle" + sl.key); cb.checked = v === "1" ? true : v === "0" ? false : sl.title; }
+  });
 }
 function initReportTools(){
   fillReportSettingInputs();
@@ -3152,15 +3207,24 @@ function initReportTools(){
     if (!requireCloudForSharedSave()) return;
     const payload = {};
     Object.entries(REPORT_SETTING_FIELDS).forEach(([key, id]) => {
-      const v = String(document.getElementById(id)?.value || "").trim().slice(0, 120);
+      const v = String(document.getElementById(id)?.value || "").replace(/\s+/g, " ").trim().slice(0, 120);
       payload[key] = v;
-      localStorage.setItem("finalExamTimer.report." + key, v);
     });
+    reportSlots().forEach(sl => {
+      payload["reportSign" + sl.key] = String(document.getElementById(`reportSign${sl.key}Sel`)?.value || sl.dflt);
+      payload["reportShowTitle" + sl.key] = document.getElementById(`reportShowTitle${sl.key}`)?.checked ? "1" : "0";
+    });
+    Object.entries(payload).forEach(([k, v]) => localStorage.setItem("finalExamTimer.report." + k, v));
     localStorage.setItem(STORE_KEYS.supportChairName, payload.supportChairName);
     localStorage.setItem(STORE_KEYS.supportChairTitle, payload.supportChairTitle);
     saveCloudSettings(payload);
     logAdminOperation("حفظ بيانات الترويسة والاعتماد في التقارير", payload.supportChairName);
-    const status = document.getElementById("reportStatus"); if (status) status.textContent = "تم حفظ بيانات التقارير.";
+    // تنبيه إن اختير شخص بلا اسم (سيظهر سطر توقيع فارغ)
+    const nameOf = { chair: payload.supportChairName, deputy: payload.supportDeputyName, other: payload.reportApprover2Name };
+    const labelOf = { chair: "رئيس اللجنة", deputy: "نائب الرئيس", other: "شخص آخر" };
+    const empty = reportSlots().map(sl => payload["reportSign" + sl.key]).filter(v => v in nameOf && !nameOf[v]);
+    const status = document.getElementById("reportStatus");
+    if (status) status.textContent = empty.length ? `تم الحفظ. تنبيه: لم تُدخل اسم «${labelOf[empty[0]]}» المختار للتوقيع، فسيظهر سطر فارغ للتوقيع اليدوي.` : "تم حفظ بيانات التقارير.";
   });
 }
 
@@ -3202,6 +3266,7 @@ function initAdmin(){
   initEditTools();
   initManualExamForm();
   initStaffManagement();
+  initPermMatrix();
 }
 
 // ---------------------------------------------------------------- دخول الأعضاء (بريد + رمز)
@@ -3276,6 +3341,106 @@ function generateStaffCode(len = 14){
   }
   return out;
 }
+// ---------------------------------------------------------------- صلاحيات الأدوار (settings/permissions)
+const PERMS_DOC = ["settings", "permissions"];
+function sanitizePerms(d){
+  const out = {};
+  PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => { const v = d && d[r + "_" + k]; if (typeof v === "boolean") out[r + "_" + k] = v; }));
+  return out;
+}
+async function loadPermsOnce(){
+  rolePerms = {};
+  const d = firestoreDoc(PERMS_DOC);
+  if (!d) return;
+  try {
+    const snap = await Promise.race([d.get(), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 5000))]);
+    rolePerms = snap && snap.exists ? sanitizePerms(snap.data()) : {};
+  } catch (err) { console.error(err); rolePerms = {}; }   // يُعتمد الافتراضي عند تعذّر القراءة
+}
+function startPermsListener(){
+  if (permsUnsubscribe) return;
+  const d = firestoreDoc(PERMS_DOC);
+  if (!d) return;
+  permsUnsubscribe = d.onSnapshot(snap => {
+    rolePerms = snap.exists ? sanitizePerms(snap.data()) : {};
+    onPermissionsChanged();
+  }, err => console.error(err));
+}
+function onPermissionsChanged(){
+  if (!staffSessionActive()) return;
+  applyRoleVisibility();
+  if (can("notesRead")) { startNotesListener(); initNoteForm(); renderNotesUi(); }
+  else if (notesUnsubscribe) { try { notesUnsubscribe(); } catch {} notesUnsubscribe = null; committeeNotesCache = []; }
+  const active = document.querySelector(".settings-section.active")?.dataset.settingsSection;
+  const btn = active && document.querySelector(`[data-settings-section-target="${active}"]`);
+  if (showSettingsSectionFn && (!btn || btn.classList.contains("hidden"))) showSettingsSectionFn(defaultSectionForRole());
+  if (window.UTASStatsUI) { if (can("stats")) window.UTASStatsUI.onAdminReady(); if (window.UTASStatsUI.onPermsChanged) window.UTASStatsUI.onPermsChanged(); }
+  if (!permMatrixDirty) renderPermMatrix();
+}
+let permMatrixDirty = false;
+function permMatrixState(){
+  const st = {};
+  PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => {
+    const cb = document.querySelector(`[data-perm-cb="${r}_${k}"]`);
+    st[r + "_" + k] = cb ? !!cb.checked : permValue(r, k);
+  }));
+  return st;
+}
+function renderPermMatrix(){
+  const box = document.getElementById("permMatrix");
+  if (!box || adminRole !== "owner") return;
+  const roleName = { deputy: "نائب الرئيس", chair: "رئيس اللجنة", dean: "عميد الكلية", member: "عضو اللجنة" };
+  const head = `<tr><th scope="col">الصلاحية</th><th scope="col" class="fixed-col">مدير النظام</th>${PERM_ROLE_COLS.map(r => `<th scope="col">${roleName[r]}</th>`).join("")}</tr>`;
+  const rows = PERM_ITEMS.map(([k, label]) => `<tr><th scope="row">${escapeHtml(label)}</th><td class="fixed-col"><span class="perm-fixed" title="ثابتة">✓</span></td>${PERM_ROLE_COLS.map(r => `<td><label class="perm-check"><input type="checkbox" data-perm-cb="${r}_${k}" ${permValue(r, k) ? "checked" : ""} aria-label="${escapeHtml(label)} — ${roleName[r]}"><span class="perm-box"></span></label></td>`).join("")}</tr>`).join("");
+  const adminRow = `<tr><th scope="row">إدارة النظام والحسابات والإعدادات</th><td class="fixed-col"><span class="perm-fixed">✓</span></td><td><span class="perm-fixed">✓</span></td><td><span class="perm-fixed off">—</span></td><td><span class="perm-fixed off">—</span></td><td><span class="perm-fixed off">—</span></td></tr>`;
+  box.innerHTML = `<table class="perm-table"><thead>${head}</thead><tbody>${rows}${adminRow}</tbody></table>`;
+  applyPermDependencies();
+}
+// المصفوفة: كتابة الملاحظات تستلزم عرضها، والتصدير يستلزم عرض الإحصائيات
+function applyPermDependencies(){
+  PERM_ROLE_COLS.forEach(r => {
+    const g = k => document.querySelector(`[data-perm-cb="${r}_${k}"]`);
+    const stats = g("stats"), pdf = g("exportPdf"), xl = g("exportXlsx"), nr = g("notesRead"), nw = g("notesWrite");
+    if (stats) [pdf, xl].forEach(c => { if (!c) return; if (!stats.checked) c.checked = false; c.disabled = !stats.checked; });
+    if (nw && nr) { if (nw.checked) nr.checked = true; nr.disabled = nw.checked; }
+  });
+}
+function setPermsStatus(msg, isError){
+  const el = document.getElementById("permsStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.style.color = isError ? "#B42318" : "";
+}
+async function savePermMatrix(){
+  if (adminRole !== "owner") return setPermsStatus("هذه الصلاحية لمدير النظام فقط.", true);
+  const d = firestoreDoc(PERMS_DOC);
+  if (!d) return setPermsStatus("تعذر الاتصال بقاعدة البيانات.", true);
+  applyPermDependencies();
+  const payload = { ...permMatrixState(), updatedAtMs: Date.now(), updatedBy: adminUserEmail };
+  const btn = document.getElementById("savePermsBtn");
+  if (btn) btn.disabled = true;
+  try {
+    await d.set(payload);
+    permMatrixDirty = false;
+    logAdminOperation("تعديل صلاحيات الأدوار", "");
+    setPermsStatus("تم حفظ الصلاحيات، وتُطبَّق فورًا على الجلسات المفتوحة.");
+  } catch (err) {
+    console.error(err);
+    setPermsStatus(err && err.code === "permission-denied" ? "رُفض الحفظ: تأكد من نشر قواعد Firestore الجديدة." : "تعذر حفظ الصلاحيات.", true);
+  } finally { if (btn) btn.disabled = false; }
+}
+function resetPermMatrix(){
+  PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => { const cb = document.querySelector(`[data-perm-cb="${r}_${k}"]`); if (cb) { cb.checked = !!PERM_DEFAULTS[r][k]; cb.disabled = false; } }));
+  applyPermDependencies();
+  permMatrixDirty = true;
+  setPermsStatus("أُعيدت القيم الافتراضية في الجدول. اضغط «حفظ الصلاحيات» لاعتمادها.");
+}
+function initPermMatrix(){
+  document.getElementById("savePermsBtn")?.addEventListener("click", savePermMatrix);
+  document.getElementById("resetPermsBtn")?.addEventListener("click", resetPermMatrix);
+  document.getElementById("permMatrix")?.addEventListener("change", () => { permMatrixDirty = true; applyPermDependencies(); setPermsStatus(""); });
+}
+
 async function callStaffApi(payload){
   const u = cloudAuth && cloudAuth.currentUser;
   if (!u || u.isAnonymous || !adminSessionActive()) throw Object.assign(new Error("انتهت الجلسة. سجّل الدخول من جديد."), { code: "no-session" });
@@ -3564,7 +3729,7 @@ async function saveNote(){
 }
 function startNotesListener(){
   const col = committeeNotesCollection();
-  if (!col || notesUnsubscribe || !sessionCanWriteNotes()) return;
+  if (!col || notesUnsubscribe || !sessionCanReadNotes()) return;
   notesUnsubscribe = col.onSnapshot(snap => {
     committeeNotesCache = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
     renderNotesUi();
@@ -3575,7 +3740,7 @@ function startNotesListener(){
   });
 }
 function renderNotesUi(){
-  if (!sessionCanWriteNotes()) return;
+  if (!sessionCanReadNotes()) return;
   initNoteForm();
   const f = document.getElementById("notesFilterDate");
   if (f) {
@@ -3873,7 +4038,7 @@ function uniqueCourseCount(exams){
 
 function updateStats(message=""){
   updateDataFileInfo();
-  if (noteFormReady && sessionCanWriteNotes()) fillNoteDateOptions();
+  if (noteFormReady && sessionCanReadNotes()) fillNoteDateOptions();
   if (window.UTASStatsUI) window.UTASStatsUI.onDataChanged(message);
 }
 
@@ -3947,11 +4112,14 @@ window.UTASApp = {
   getAdminRoleLabel: () => ROLE_LABELS[adminRole] || "",
   isAdmin: () => sessionCanViewStats(),          // يحقّ له الاطلاع على الإحصائيات والتقارير (مدير/نائب/رئيس/عميد)
   canManage: () => adminSessionActive(),
+  can: key => can(key),
   getCommitteeNotes: async () => {
     const c = committeeNotesCollection();
-    if (!c || !staffSessionActive()) return [];
-    const snap = await c.get();
-    return snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+    if (!c || !staffSessionActive() || !can("notesRead")) return [];
+    try {
+      const snap = await c.get();
+      return snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+    } catch (err) { console.error(err); return []; }
   },
   noteTypeLabel: t => NOTE_TYPES[t] || String(t || ""),
   noteTypes: () => ({ ...NOTE_TYPES }),

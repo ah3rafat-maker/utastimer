@@ -126,11 +126,12 @@
       notes.forEach(t => { ws.mergeCells(r, 1, r, 8); const c = ws.getCell(r, 1); c.value = t; c.font = { name: FONT, size: 10, color: { argb: C.ink } }; c.alignment = { horizontal: 'right', vertical: 'top', wrapText: true, readingOrder: 'rtl' }; ws.getRow(r).height = Math.max(18, Math.ceil(t.length / 95) * 15 + 3); r++; });
       r++;
     }
-    // الاعتماد
+    // الاعتماد (الموقّعون من إعدادات التقرير)
+    const sign = (Array.isArray(m.signers) ? m.signers : []).map(x => [x.role, x.name || '', x.title || '']);
+    if (sign.length) {
     sectionBar('الاعتماد');
-    const sign = [['أعدّه', m.generatedBy || '', m.generatedByRole || ''], ['رئيس لجنة دعم ومراقبة الامتحانات', m.chairName || '', m.chairTitle || ''], ['الاعتماد', m.approver2Name || '', m.approver2Title || '']];
-    const spans = [[1, 3], [4, 6], [7, 8]];
-    sign.forEach(([role, name, title], i) => {
+    const spans = ({ 1: [[1, 8]], 2: [[1, 4], [5, 8]], 3: [[1, 3], [4, 6], [7, 8]] })[Math.min(3, sign.length)];
+    sign.slice(0, 3).forEach(([role, name, title], i) => {
       const [a, b] = spans[i];
       [[role, 9, true], [name, 11, true], [title, 9, false]].forEach(([txt, sz, bold], k) => {
         if (b > a) ws.mergeCells(r + k, a, r + k, b);
@@ -141,6 +142,7 @@
       const sg = ws.getCell(r + 4, a); if (b > a) ws.mergeCells(r + 4, a, r + 4, b); sg.value = 'التوقيع / التاريخ'; sg.font = { name: FONT, size: 8, color: { argb: C.muted } }; sg.alignment = { horizontal: 'center' };
     });
     ws.getRow(r + 3).height = 34; r += 6;
+    }
     printSetup(ws, model, 8, null);
     return ws;
   }

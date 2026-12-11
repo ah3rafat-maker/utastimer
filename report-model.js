@@ -46,6 +46,41 @@
   ];
 
   // ---------------------------------------------------------------- وصف الفلتر
+  // ------------------------------------------------------------------ الموقّعون على التقرير
+  // ثلاث خانات (أعدّه / راجعه / اعتمده)، لكل خانة شخص يختاره مدير النظام من: حساب من يُصدر التقرير، رئيس اللجنة،
+  // نائب الرئيس، شخص آخر، أو بدون. ويتحكم لكل خانة بإظهار المسمّى الوظيفي تحت الاسم.
+  M.SIGN_SLOTS = [
+    { key: 'Prepare', label: 'أعدّه', dflt: 'issuer', title: false },
+    { key: 'Review', label: 'راجعه', dflt: 'none', title: true },
+    { key: 'Approve', label: 'اعتمده', dflt: 'chair', title: true }
+  ];
+  M.SIGN_PEOPLE = [
+    ['issuer', 'حساب من يُصدر التقرير'], ['chair', 'رئيس لجنة دعم ومراقبة الامتحانات'],
+    ['deputy', 'نائب رئيس لجنة دعم ومراقبة الامتحانات'], ['other', 'شخص آخر'], ['none', 'بدون']
+  ];
+  /** cfg(key) ← قيمة الإعداد (نص). يرجع { signers: [{role,name,title}], preparedBy } */
+  M.resolveSigners = function (cfg, issuerName) {
+    const g = k => String((cfg && cfg(k)) || '').trim();
+    const people = {
+      issuer: { name: String(issuerName || '').trim(), title: '' },
+      chair: { name: g('supportChairName'), title: g('supportChairTitle') },
+      deputy: { name: g('supportDeputyName'), title: g('supportDeputyTitle') },
+      other: { name: g('reportApprover2Name'), title: g('reportApprover2Title') }
+    };
+    const valid = M.SIGN_PEOPLE.map(x => x[0]);
+    const signers = []; let preparedBy = '';
+    M.SIGN_SLOTS.forEach(sl => {
+      let who = g('reportSign' + sl.key); if (!valid.includes(who)) who = sl.dflt;
+      if (who === 'none') return;
+      const raw = g('reportShowTitle' + sl.key);
+      const showTitle = raw === '1' ? true : raw === '0' ? false : sl.title;
+      const p = people[who];
+      if (sl.key === 'Prepare' && p.name) preparedBy = p.name;
+      signers.push({ role: sl.label, name: p.name, title: showTitle ? p.title : '' });
+    });
+    return { signers, preparedBy: preparedBy || people.issuer.name };
+  };
+
   M.describeScope = function (f, range, ds) {
     f = f || {};
     const parts = [];

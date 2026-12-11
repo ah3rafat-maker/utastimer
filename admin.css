@@ -1,0 +1,245 @@
+/* ============================================================================
+   لوحة التحكم والإدارة — تنسيق موحّد (يُحمَّل بعد style.css ويحلّ محلّ طبقات التعديل القديمة)
+   المقاييس: العنوان 20px · التسمية 13.5px/700 · الحقل 44px بنص 15px · الزر 42px
+   الألوان: كحلي UTAS #0B2E6B · برتقالي #E7771A
+   ========================================================================== */
+
+#adminPage {
+  --a-navy: #0B2E6B;
+  --a-orange: #E7771A;
+  --a-line: #D5DEEA;
+  --a-line-soft: #E6ECF4;
+  --a-bg: #F3F6FB;
+  --a-label: #334155;
+  --a-muted: #64748B;
+  --a-field: 44px;
+  --a-radius: 10px;
+}
+
+/* ---------- الهيكل العام ---------- */
+#adminPage .admin-shell { max-width: 1320px !important; padding: 20px 20px 36px !important; }
+#adminPage .settings-layout-v70 { grid-template-columns: 250px minmax(0, 1fr) !important; gap: 20px !important; align-items: start; }
+
+/* القائمة الجانبية */
+#adminPage .settings-sidebar { padding: 10px; gap: 6px; border-radius: 16px; border: 1px solid var(--a-line); box-shadow: 0 6px 18px rgba(11, 46, 107, .07); top: 14px; }
+#adminPage .settings-nav-btn { min-height: 44px !important; height: auto; padding: 8px 14px !important; border-radius: 10px; background: transparent; border: 1px solid transparent; color: #1E293B; font-size: 14.5px !important; font-weight: 700; line-height: 1.3 !important; text-align: right; }
+#adminPage .settings-nav-btn:hover { background: #EEF3FB; border-color: transparent; }
+#adminPage .settings-nav-btn.active { background: var(--a-navy); color: #fff; box-shadow: none; }
+#adminPage .settings-nav-btn:focus-visible { outline: 3px solid rgba(231, 119, 26, .55); outline-offset: 2px; }
+
+/* ---------- البطاقات ---------- */
+#adminPage .settings-content-v70 .settings-card,
+#adminPage .settings-content-v70 .settings-section .settings-card {
+  background: #fff; border: 1px solid var(--a-line); border-top: 4px solid var(--a-orange) !important;
+  border-radius: 14px; box-shadow: 0 4px 14px rgba(11, 46, 107, .06);
+  padding: 22px 24px !important; margin: 0 0 18px;
+}
+#adminPage .settings-content-v70 .settings-card h2 {
+  display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+  margin: 0 0 16px; padding: 0 0 12px; border-bottom: 1px solid var(--a-line-soft);
+  color: var(--a-navy); font-size: 19px; font-weight: 800; line-height: 1.35;
+}
+#adminPage .settings-card h3.group-title { margin: 20px 0 10px; color: var(--a-navy); font-size: 15px; font-weight: 800; }
+#adminPage .settings-card h3.group-title:first-of-type { margin-top: 4px; }
+#adminPage .settings-card p,
+#adminPage .settings-card .soft-note { color: #52627A; font-size: 14px; font-weight: 500; line-height: 1.8; margin: 0 0 12px; min-height: 0; }
+#adminPage .settings-card .actions-row + .soft-note,
+#adminPage .settings-card > .primary-btn + .soft-note { margin: 12px 0 0; }
+#adminPage .settings-card .soft-note:empty { display: none; }
+
+/* ---------- الحقول ---------- */
+#adminPage .settings-card label,
+#adminPage .settings-form-grid label {
+  display: flex; flex-direction: column; gap: 6px; margin: 0;
+  color: var(--a-label); font-size: 13.5px; font-weight: 700; line-height: 1.5;
+}
+#adminPage .settings-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+#adminPage .settings-card select {
+  width: 100%; height: var(--a-field); padding: 0 12px; margin: 0;
+  border: 1px solid #C3CEDC; border-radius: var(--a-radius); background: #fff; color: #0F172A;
+  font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.4; box-shadow: none;
+}
+#adminPage .settings-card select { padding-inline-end: 8px; }
+#adminPage .settings-card textarea {
+  width: 100%; padding: 10px 12px; margin: 0; min-height: 92px;
+  border: 1px solid #C3CEDC; border-radius: var(--a-radius); background: #fff; color: #0F172A;
+  font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.7; resize: vertical;
+}
+#adminPage .settings-card input::placeholder,
+#adminPage .settings-card textarea::placeholder,
+#adminPage .login-card input::placeholder { color: #94A3B8; font-size: 14px; font-weight: 400; opacity: 1; }
+#adminPage .settings-card input:focus,
+#adminPage .settings-card select:focus,
+#adminPage .settings-card textarea:focus,
+#adminPage .login-card input:focus { outline: none; border-color: var(--a-navy); box-shadow: 0 0 0 3px rgba(11, 46, 107, .14); }
+#adminPage .settings-card input[type="checkbox"],
+#adminPage .settings-card input[type="radio"] { width: 18px; height: 18px; padding: 0; accent-color: var(--a-navy); flex: 0 0 auto; }
+#adminPage .settings-card input[type="file"] { width: 100%; height: auto; padding: 8px; border: 1px dashed #A9B8CC; border-radius: var(--a-radius); background: #F8FAFD; font-size: 14px; }
+
+/* الشبكات: كل حقل يبدأ من أعلى الصف فلا تتشوّه المحاذاة عند اختلاف طول التسمية */
+#adminPage .settings-form-grid,
+#adminPage .manual-exam-grid,
+#adminPage .edit-filters { display: grid; gap: 16px 20px; align-items: start; margin: 0 0 4px; }
+#adminPage .settings-form-grid.two-cols,
+#adminPage .edit-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#adminPage .manual-exam-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#adminPage .settings-card .settings-form-grid + .actions-row,
+#adminPage .settings-card .manual-exam-grid + .actions-row { margin-top: 18px; }
+#adminPage .note-details-label { margin-top: 16px; }
+#adminPage .file-picker-label { margin-top: 14px; font-size: 13.5px; }
+#adminPage .file-info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 14px; }
+#adminPage .file-info-grid > div { background: #F5F8FC; border: 1px solid var(--a-line-soft); border-radius: var(--a-radius); padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+#adminPage .file-info-grid span { color: var(--a-muted); font-size: 12.5px; font-weight: 700; }
+#adminPage .file-info-grid strong { color: #0F172A; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+
+/* حقل الرمز + زر التوليد */
+#adminPage .code-row { display: flex; gap: 8px; align-items: stretch; }
+#adminPage .code-row input { flex: 1 1 auto; min-width: 0; text-align: left; }
+#adminPage .code-row .secondary-btn { height: var(--a-field) !important; min-height: var(--a-field) !important; white-space: nowrap; }
+
+/* ---------- الأزرار ---------- */
+#adminPage .settings-card .primary-btn,
+#adminPage .settings-card .secondary-btn,
+#adminPage .settings-card .danger-btn {
+  height: 42px !important; min-height: 42px !important; min-width: 0 !important; padding: 0 20px !important;
+  border-radius: var(--a-radius) !important; font-size: 14.5px !important; font-weight: 700 !important; line-height: 1 !important;
+  display: inline-flex !important; align-items: center; justify-content: center; margin: 0 !important; cursor: pointer; white-space: nowrap;
+  box-shadow: none;
+}
+#adminPage .settings-card .primary-btn { background: var(--a-navy); color: #fff; border: 1px solid var(--a-navy); }
+#adminPage .settings-card .primary-btn:hover { background: #0A2756; }
+#adminPage .settings-card .secondary-btn { background: #fff; color: var(--a-navy); border: 1px solid #B6C4D8; }
+#adminPage .settings-card .secondary-btn:hover { background: #EEF3FB; }
+#adminPage .settings-card .danger-btn { background: #fff; color: #B42318; border: 1px solid #F1B5B0; }
+#adminPage .settings-card .danger-btn:hover { background: #FEF1F0; }
+#adminPage .settings-card button:disabled { opacity: .5; cursor: not-allowed; }
+#adminPage .settings-card button:focus-visible { outline: 3px solid rgba(231, 119, 26, .55); outline-offset: 2px; }
+#adminPage .settings-card .actions-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-start; direction: ltr; margin: 18px 0 0; }
+#adminPage .settings-card > .primary-btn,
+#adminPage .settings-card > .secondary-btn,
+#adminPage .settings-card > .danger-btn { display: inline-flex !important; margin-top: 16px !important; margin-inline: 0 !important; }
+#adminPage .data-management-card .primary-btn { min-width: 0; }
+
+/* ---------- الصفوف المساعدة ---------- */
+#adminPage .alert-settings-table { display: grid; gap: 10px; margin: 0 0 4px; }
+#adminPage .alert-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 110px; gap: 12px; align-items: center; background: #F5F8FC; border: 1px solid var(--a-line-soft); border-radius: 12px; padding: 10px 14px; font-size: 14.5px; font-weight: 700; color: #1E293B; }
+#adminPage .switch-line { display: inline-flex !important; flex-direction: row !important; align-items: center; justify-content: flex-start; gap: 8px; color: var(--a-label) !important; font-size: 14px !important; }
+#adminPage .timer-position-grid { gap: 14px; margin: 4px 0 4px; }
+#adminPage .radio-card { min-height: 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--a-line); gap: 6px !important; }
+#adminPage .radio-card span { font-size: 16px; font-weight: 800; }
+#adminPage .radio-card small { font-size: 13.5px; line-height: 1.7; }
+#adminPage .radio-card:has(input:checked) { border-color: var(--a-navy); background: #F2F6FD; box-shadow: 0 0 0 1px var(--a-navy) inset; }
+#adminPage .edit-rows { margin-top: 14px; }
+#adminPage .edit-rows:empty { display: none; }
+#adminPage .support-hall-table-wrap:empty { display: none; }
+
+/* ---------- جداول البيانات ---------- */
+#adminPage .support-hall-table-wrap { border: 1px solid var(--a-line-soft); border-radius: 12px; background: #fff; overflow-x: auto; margin-top: 12px; }
+#adminPage .support-hall-table th { background: #F1F5FA !important; color: var(--a-navy) !important; font-size: 12.5px; }
+
+/* ---------- الأشخاص وخانات التوقيع (بيانات الترويسة) ---------- */
+#adminPage .person-table, #adminPage .slot-table { display: grid; gap: 10px; }
+#adminPage .person-row, #adminPage .slot-row { display: grid; gap: 12px; align-items: center; }
+#adminPage .person-row { grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1fr); }
+#adminPage .slot-row { grid-template-columns: 170px minmax(0, 1fr) 120px; }
+#adminPage .person-row > b, #adminPage .slot-row > b { color: #1E293B; font-size: 14.5px; font-weight: 800; }
+#adminPage .person-row.head, #adminPage .slot-row.head { color: var(--a-muted); font-size: 12.5px; font-weight: 700; }
+#adminPage .check-inline { flex-direction: row !important; align-items: center; gap: 8px !important; font-size: 14px !important; cursor: pointer; }
+
+/* ---------- مصفوفة الصلاحيات ---------- */
+#adminPage .perm-matrix { overflow-x: auto; border: 1px solid var(--a-line-soft); border-radius: 12px; }
+#adminPage .perm-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
+#adminPage .perm-table th, #adminPage .perm-table td { padding: 11px 12px; text-align: center; border-bottom: 1px solid var(--a-line-soft); vertical-align: middle; }
+#adminPage .perm-table thead th { background: #F1F5FA; color: var(--a-navy); font-size: 13px; font-weight: 800; }
+#adminPage .perm-table tbody th { text-align: right; color: #1E293B; font-weight: 700; background: #fff; }
+#adminPage .perm-table tbody tr:last-child th, #adminPage .perm-table tbody tr:last-child td { border-bottom: 0; }
+#adminPage .perm-table .fixed-col { background: #F8FAFD; }
+#adminPage .perm-check { display: inline-flex !important; flex-direction: row !important; justify-content: center; align-items: center; gap: 0 !important; cursor: pointer; position: relative; width: 28px; height: 28px; }
+#adminPage .perm-check input { position: absolute; inset: 0; width: 100% !important; height: 100% !important; margin: 0; opacity: 0; cursor: pointer; }
+#adminPage .perm-box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid #A9B8CC; background: #fff; display: inline-grid; place-items: center; transition: background .12s, border-color .12s; }
+#adminPage .perm-check input:checked + .perm-box { background: var(--a-navy); border-color: var(--a-navy); }
+#adminPage .perm-check input:checked + .perm-box::after { content: "✓"; color: #fff; font-size: 15px; font-weight: 800; line-height: 1; }
+#adminPage .perm-check input:disabled + .perm-box { opacity: .45; }
+#adminPage .perm-check input:disabled { cursor: not-allowed; }
+#adminPage .perm-check input:focus-visible + .perm-box { outline: 3px solid rgba(231, 119, 26, .6); outline-offset: 2px; }
+#adminPage .perm-fixed { color: #166534; font-weight: 800; font-size: 16px; }
+#adminPage .perm-fixed.off { color: #94A3B8; }
+
+/* ---------- قائمة الحسابات والملاحظات ---------- */
+#adminPage .admins-list { display: grid; gap: 10px; margin-top: 18px; }
+#adminPage .staff-row { background: #F5F8FC; border: 1px solid var(--a-line-soft); border-radius: 12px; padding: 12px 16px; }
+#adminPage .staff-row .ops button,
+#adminPage .note-actions button { border: 1px solid #B6C4D8; background: #fff; color: var(--a-navy); border-radius: 9px; padding: 0 14px; height: 36px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+#adminPage .staff-row .ops button:hover, #adminPage .note-actions button:hover { background: #EEF3FB; }
+#adminPage .staff-row .ops .danger-btn, #adminPage .note-actions .danger-btn { background: #fff; color: #B42318; border-color: #F1B5B0; }
+#adminPage .notes-list { gap: 14px; }
+#adminPage .notes-day { border-radius: 12px; border-color: var(--a-line-soft); }
+#adminPage .notes-day > h3 { background: #F1F5FA; color: var(--a-navy); font-size: 15px; }
+#adminPage .admin-user-row { background: #F5F8FC; border-radius: 12px; }
+#adminPage .hall-locks-list { display: grid; gap: 10px; }
+
+/* ---------- تسجيل الدخول ---------- */
+#adminPage .login-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 920px; margin: 4vh auto 0; align-items: start; }
+#adminPage .login-card { display: flex; flex-direction: column; gap: 14px; padding: 26px 28px !important; border: 1px solid var(--a-line); border-top: 4px solid var(--a-orange); border-radius: 14px; background: #fff; box-shadow: 0 6px 18px rgba(11, 46, 107, .08); margin: 0; }
+#adminPage .login-card .login-title-row { margin: 0 0 4px; padding-bottom: 12px; border-bottom: 1px solid var(--a-line-soft); justify-content: flex-start; }
+#adminPage .login-card .login-title-row h2 { font-size: 19px !important; font-weight: 800; color: var(--a-navy); line-height: 1.35; margin: 0 !important; }
+#adminPage .login-card .login-title-row .sync-status-box { margin-inline-start: auto; }
+#adminPage .login-card input,
+#adminPage .support-login-card input,
+#adminPage .login-card input[type="email"] {
+  width: 100%; height: 46px; margin: 0; padding: 0 14px;
+  border: 1px solid #C3CEDC; border-radius: var(--a-radius); background: #fff; color: #0F172A;
+  font-family: inherit; font-size: 15px; font-weight: 600; text-align: left; direction: ltr;
+}
+#adminPage .login-card input::placeholder { text-align: right; direction: rtl; }
+#adminPage .login-card .primary-btn,
+#adminPage .login-card .google-login-btn { height: 46px !important; min-height: 46px !important; width: 100%; padding: 0 16px !important; margin: 0 !important; border-radius: var(--a-radius) !important; font-size: 15px !important; font-weight: 700 !important; display: inline-flex; align-items: center; justify-content: center; background: var(--a-navy); color: #fff; border: 1px solid var(--a-navy); cursor: pointer; }
+#adminPage .login-card .primary-btn:hover { background: #0A2756; }
+#adminPage .login-card .login-divider { margin: 2px 0; font-size: 13px; }
+#adminPage .staff-login-form { display: flex; flex-direction: column; gap: 12px; }
+#adminPage .staff-login-form .login-error { min-height: 0; margin: 0; font-size: 13.5px; }
+#adminPage .staff-login-form .login-error:empty { display: none; }
+
+/* ---------- شاشات صغيرة ---------- */
+@media (max-width: 1000px) {
+  #adminPage .settings-layout-v70 { grid-template-columns: 1fr !important; }
+  #adminPage .settings-sidebar { position: static; max-height: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #adminPage .settings-nav-btn { text-align: center; }
+  #adminPage .manual-exam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  #adminPage .admin-shell { padding: 14px 10px 28px !important; }
+  #adminPage .settings-content-v70 .settings-card,
+  #adminPage .settings-content-v70 .settings-section .settings-card { padding: 18px 16px !important; }
+  #adminPage .settings-form-grid.two-cols,
+  #adminPage .edit-filters,
+  #adminPage .file-info-grid,
+  #adminPage .login-options-grid,
+  #adminPage .timer-position-grid { grid-template-columns: 1fr !important; }
+  #adminPage .alert-setting-row { grid-template-columns: 1fr; gap: 8px; }
+  #adminPage .person-row, #adminPage .slot-row { grid-template-columns: 1fr; gap: 6px; }
+  #adminPage .person-row.head, #adminPage .slot-row.head { display: none; }
+  #adminPage .person-row > b, #adminPage .slot-row > b { margin-top: 8px; }
+  #adminPage .settings-card .actions-row { justify-content: stretch; }
+  #adminPage .settings-card .actions-row > button { flex: 1 1 100%; }
+  #adminPage .login-card { padding: 20px 18px !important; }
+  #adminPage .settings-sidebar { grid-template-columns: 1fr 1fr; }
+}
+@media print { #adminPage .settings-card { border-top-width: 0 !important; } }
+
+/* ---------- ترويسة صفحة الإدارة على الشاشات الصغيرة (كان ارتفاعها ثابتًا فيتراكب الشعار والعنوان والأزرار) ---------- */
+@media (max-width: 900px) {
+  body.admin-mode #adminPage .main-header.admin-main-header {
+    height: auto !important; min-height: 0 !important; max-height: none !important;
+    grid-template-columns: 1fr !important; gap: 8px !important; justify-items: center;
+    padding: 12px 14px !important;
+  }
+  #adminPage .college-logo-wrap, #adminPage .title-block.admin-title-block, #adminPage .header-date-wrap { grid-column: 1 !important; justify-self: center !important; }
+  #adminPage .college-logo { width: min(250px, 66vw) !important; max-height: 70px; }
+  #adminPage .title-block, #adminPage .title-block.admin-title-block { padding: 0 !important; text-align: center; }
+  #adminPage .title-block h1, #adminPage .title-block.admin-title-block h1 { white-space: normal !important; font-size: 18px !important; line-height: 1.4 !important; }
+  #adminPage .title-block p, #adminPage .title-block.admin-title-block p { white-space: normal !important; font-size: 14px !important; line-height: 1.6 !important; }
+  #adminPage .header-date-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; justify-self: center !important; }
+  #adminPage .header-date-wrap .date-line { text-align: center; }
+  #adminPage .perm-table { min-width: 560px; }
+}

@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=81" />
-  <link rel="stylesheet" href="stats.css?v=81" />
+  <link rel="stylesheet" href="style.css?v=82" />
+  <link rel="stylesheet" href="stats.css?v=82" />
+  <link rel="stylesheet" href="admin.css?v=82" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -116,8 +117,8 @@
           <button class="settings-nav-btn" type="button" data-settings-section-target="timer-alerts" data-roles="owner,deputy">المؤقت والتنبيهات</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="attendance" data-roles="owner,deputy">تسجيل الغياب</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="hall-management" data-roles="owner,deputy">إدارة القاعات</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="statistics" data-roles="owner,deputy,chair,dean">الإحصائيات والتقارير</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="committee-notes" data-roles="owner,deputy,member">ملاحظات اللجنة</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="statistics" data-perm="stats">الإحصائيات والتقارير</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="committee-notes" data-perm="notesAny">ملاحظات اللجنة</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="archive-log" data-roles="owner,deputy">السجل والأرشيف</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="platform" data-roles="owner,deputy">إدارة المنصة</button>
         </aside>
@@ -259,12 +260,12 @@
             </section>
           </section>
 
-          <section class="settings-section" data-settings-section="statistics" data-roles="owner,deputy,chair,dean">
+          <section class="settings-section" data-settings-section="statistics" data-perm="stats">
             <div id="statsRoot" class="stats-root" aria-live="polite"></div>
           </section>
 
-          <section class="settings-section" data-settings-section="committee-notes" data-roles="owner,deputy,member">
-            <section class="admin-card settings-card compact-card">
+          <section class="settings-section" data-settings-section="committee-notes" data-perm="notesAny">
+            <section id="noteFormCard" class="admin-card settings-card compact-card">
               <h2>ملاحظات لجنة دعم ومراقبة الامتحانات</h2>
               <p class="soft-note">اختر اليوم والفترة ثم أضف بنود ملاحظاتك. تظهر الملاحظات في التقارير باسم من أعدّها.</p>
               <div class="settings-form-grid two-cols">
@@ -297,7 +298,6 @@
           <section class="settings-section" data-settings-section="platform" data-roles="owner,deputy">
             <section class="admin-card settings-card compact-card">
               <h2>حسابات الإدارة واللجنة</h2>
-              <p class="soft-note">يدخل مدير النظام عبر Google، أما بقية الحسابات فبريد ورمز دخول تُنشئها هنا. تُحفظ الرموز مشفّرة لدى Firebase ولا يراها أحد بعد إنشائها، ويمكن تغيير الرمز أو تعطيل الحساب في أي وقت (تُنهى جلساته فورًا).</p>
               <div class="settings-form-grid two-cols">
                 <label>الاسم الكامل (يظهر في التقارير والملاحظات)<input id="staffNewName" type="text" maxlength="80" autocomplete="off" placeholder="مثال: د. اسم العضو" /></label>
                 <label>البريد الإلكتروني<input id="staffNewEmail" type="email" maxlength="254" autocomplete="off" dir="ltr" placeholder="name@example.com" /></label>
@@ -318,7 +318,6 @@
 
             <section class="admin-card settings-card compact-card">
               <h2>رمز دخول لجنة الدعم</h2>
-              <p class="soft-note">يُحفظ الرمز كبصمة مشفّرة لا يمكن لأي زائر قراءتها، ولا يظهر في الصفحة العامة. عند تغييره تُلغى كل جلسات الدعم الحالية فورًا. 8 خانات على الأقل.</p>
               <div class="settings-form-grid two-cols">
                 <label>الرمز الجديد<input id="supportNewCodeInput" type="password" placeholder="8 خانات على الأقل" autocomplete="new-password" minlength="8" /></label>
                 <label>تأكيد الرمز الجديد<input id="supportConfirmCodeInput" type="password" placeholder="أعد إدخال الرمز الجديد" autocomplete="new-password" minlength="8" /></label>
@@ -326,19 +325,31 @@
               <div class="actions-row"><button id="saveSupportCodeBtn" class="primary-btn" type="button">حفظ رمز لجنة الدعم</button></div>
             </section>
 
-            <section class="admin-card settings-card compact-card">
+            <section class="admin-card settings-card" id="reportSettingsCard">
               <h2>بيانات الترويسة والاعتماد في التقارير</h2>
-              <p class="soft-note">تظهر أسماء المعتمِدين في كتلة الاعتماد أسفل التقارير. اسم «أُعدّ بواسطة» يؤخذ تلقائيًا من اسم الحساب الذي يُصدر التقرير.</p>
-              <div class="settings-form-grid two-cols support-chair-grid">
-                <label>اسم رئيس لجنة الدعم<input id="supportChairNameInput" type="text" maxlength="120" placeholder="اسم رئيس اللجنة" /></label>
-                <label>المسمى الوظيفي<input id="supportChairTitleInput" type="text" maxlength="120" placeholder="المسمى الوظيفي" /></label>
+              <h3 class="group-title">الأشخاص</h3>
+              <div class="person-table">
+                <div class="person-row head"><span></span><span>الاسم</span><span>المسمى الوظيفي</span></div>
+                <div class="person-row"><b>رئيس لجنة الدعم</b><input id="supportChairNameInput" type="text" maxlength="120" placeholder="الاسم" aria-label="اسم رئيس لجنة الدعم" /><input id="supportChairTitleInput" type="text" maxlength="120" placeholder="المسمى الوظيفي" aria-label="مسمى رئيس لجنة الدعم" /></div>
+                <div class="person-row"><b>نائب رئيس لجنة الدعم</b><input id="supportDeputyNameInput" type="text" maxlength="120" placeholder="الاسم" aria-label="اسم نائب رئيس لجنة الدعم" /><input id="supportDeputyTitleInput" type="text" maxlength="120" placeholder="المسمى الوظيفي" aria-label="مسمى نائب رئيس لجنة الدعم" /></div>
+                <div class="person-row"><b>شخص آخر</b><input id="reportApprover2NameInput" type="text" maxlength="120" placeholder="الاسم" aria-label="اسم شخص آخر" /><input id="reportApprover2TitleInput" type="text" maxlength="120" placeholder="المسمى الوظيفي" aria-label="مسمى شخص آخر" /></div>
               </div>
-              <div class="settings-form-grid two-cols support-chair-grid">
-                <label>المعتمِد الثاني — الاسم (اختياري)<input id="reportApprover2NameInput" type="text" maxlength="120" placeholder="مثال: مساعد العميد للشؤون الأكاديمية" /></label>
-                <label>المعتمِد الثاني — المسمى<input id="reportApprover2TitleInput" type="text" maxlength="120" placeholder="المسمى الوظيفي" /></label>
+              <h3 class="group-title">من يظهر على التقرير</h3>
+              <div class="slot-table">
+                <div class="slot-row head"><span></span><span>الشخص</span><span>المسمى تحت الاسم</span></div>
+                <div class="slot-row"><b>الإعداد</b><select id="reportSignPrepareSel" aria-label="من يُعدّ التقرير"></select><label class="check-inline"><input type="checkbox" id="reportShowTitlePrepare" /> إظهار</label></div>
+                <div class="slot-row"><b>المراجعة</b><select id="reportSignReviewSel" aria-label="من يراجع التقرير"></select><label class="check-inline"><input type="checkbox" id="reportShowTitleReview" /> إظهار</label></div>
+                <div class="slot-row"><b>الاعتماد</b><select id="reportSignApproveSel" aria-label="من يعتمد التقرير"></select><label class="check-inline"><input type="checkbox" id="reportShowTitleApprove" /> إظهار</label></div>
               </div>
-              <div class="actions-row"><button id="saveReportSettingsBtn" class="secondary-btn" type="button">حفظ بيانات التقارير</button></div>
-              <p id="reportStatus" class="soft-note"></p>
+              <div class="actions-row"><button id="saveReportSettingsBtn" class="primary-btn" type="button">حفظ بيانات التقارير</button></div>
+              <p id="reportStatus" class="soft-note" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="admin-card settings-card" id="permsCard" data-roles="owner">
+              <h2>صلاحيات الأدوار</h2>
+              <div id="permMatrix" class="perm-matrix"></div>
+              <div class="actions-row"><button id="savePermsBtn" class="primary-btn" type="button">حفظ الصلاحيات</button><button id="resetPermsBtn" class="secondary-btn" type="button">استعادة الافتراضي</button></div>
+              <p id="permsStatus" class="soft-note" role="status" aria-live="polite"></p>
             </section>
           </section>
         </div>
@@ -483,15 +494,15 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=81"></script>
+  <script src="firebase-config.js?v=82"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="stats-engine.js?v=81"></script>
-  <script src="report-model.js?v=81"></script>
-  <script src="report-html.js?v=81"></script>
-  <script src="report-paginate.js?v=81"></script>
-  <script src="pdf-writer.js?v=81"></script>
-  <script src="report-xlsx.js?v=81"></script>
-  <script src="stats-ui.js?v=81"></script>
-  <script src="app.js?v=81"></script>
+  <script src="stats-engine.js?v=82"></script>
+  <script src="report-model.js?v=82"></script>
+  <script src="report-html.js?v=82"></script>
+  <script src="report-paginate.js?v=82"></script>
+  <script src="pdf-writer.js?v=82"></script>
+  <script src="report-xlsx.js?v=82"></script>
+  <script src="stats-ui.js?v=82"></script>
+  <script src="app.js?v=82"></script>
 </body>
 </html>

@@ -186,7 +186,7 @@ test('ملخص الملاحظات حسب النوع يستبعد الأنواع 
 test('نموذج التقرير: جداول الملاحظات لا تظهر إلا عند اختيار القسم، والمعدّ بالاسم، ونطاق التقرير بلا عدد صفوف', () => {
   global.UTASStats = S; const M = require('../report-model.js');
   const f = { scope: 'all' }, fds = S.applyFilters(ds, f), o = S.compute(fds, { highAbsenceRate: 10 });
-  const meta = { term: 'ف', generatedAt: 'x', generatedBy: 'د. اسم', generatedByRole: 'مدير النظام', scopeText: M.describeScope(f, fds.range), lastUpdate: 'x', attendanceMinutes: 30, fingerprint: M.fingerprintOf(o, f) };
+  const meta = { term: 'ف', generatedAt: 'x', generatedBy: 'د. اسم', scopeText: M.describeScope(f, fds.range), lastUpdate: 'x', attendanceMinutes: 30, fingerprint: M.fingerprintOf(o, f) };
   const notes = S.filterNotes(NOTES, fds);
   const withSec = M.build(o, meta, { sections: { committeeNotes: 1 }, committeeNotes: notes, title: 'ت' });
   const t = withSec.tables.find(x => x.id === 'committeeNotes');
@@ -197,4 +197,39 @@ test('نموذج التقرير: جداول الملاحظات لا تظهر إ�
   assert.ok(withSec.sectionsOn.committeeNotes);
   assert.ok(!/الصفوف|صف/.test(M.describeScope(f, fds.range)), 'لا عدد صفوف في نطاق التقرير');
   assert.equal(withSec.meta.generatedBy, 'د. اسم');
+});
+
+test('الموقّعون: الافتراضي (الإعداد بلا مسمّى، الاعتماد برئيس اللجنة بمسمّاه)، ولا صفة تحت اسم المعدّ', () => {
+  global.UTASStats = S; const M = require('../report-model.js');
+  const cfg = { supportChairName: 'د. رئيس', supportChairTitle: 'رئيس لجنة دعم ومراقبة الامتحانات' };
+  const r = M.resolveSigners(k => cfg[k], 'د. أحمد');
+  assert.deepEqual(r.signers.map(s => s.role), ['أعدّه', 'اعتمده']);
+  assert.equal(r.signers[0].name, 'د. أحمد'); assert.equal(r.signers[0].title, '');
+  assert.equal(r.signers[1].name, 'د. رئيس'); assert.ok(/رئيس لجنة/.test(r.signers[1].title));
+  assert.equal(r.preparedBy, 'د. أحمد');
+});
+test('الموقّعون: نائب الرئيس مراجعًا ثم اعتماد الرئيس، والتحكم بإظهار المسمّى لكل خانة', () => {
+  global.UTASStats = S; const M = require('../report-model.js');
+  const cfg = { supportChairName: 'د. رئيس', supportChairTitle: 'الرئيس', supportDeputyName: 'د. نائب', supportDeputyTitle: 'نائب الرئيس',
+    reportSignPrepare: 'issuer', reportSignReview: 'deputy', reportSignApprove: 'chair', reportShowTitleReview: '0', reportShowTitleApprove: '1', reportShowTitlePrepare: '1' };
+  const r = M.resolveSigners(k => cfg[k], 'د. أحمد');
+  assert.deepEqual(r.signers.map(s => [s.role, s.name, s.title]), [['أعدّه', 'د. أحمد', ''], ['راجعه', 'د. نائب', ''], ['اعتمده', 'د. رئيس', 'الرئيس']]);
+  // اختيار شخص آخر للإعداد يجعله «أُعدّ بواسطة»، وقيمة غير معروفة تعود للافتراضي، و«بدون» تحذف الخانة
+  const c2 = { reportSignPrepare: 'deputy', supportDeputyName: 'د. نائب', reportSignReview: 'xxx', reportSignApprove: 'none' };
+  const r2 = M.resolveSigners(k => c2[k], 'د. أحمد');
+  assert.equal(r2.preparedBy, 'د. نائب'); assert.deepEqual(r2.signers.map(s => s.role), ['أعدّه']);
+  const none = { reportSignPrepare: 'none', reportSignReview: 'none', reportSignApprove: 'none' };
+  const r3 = M.resolveSigners(k => none[k], 'د. أحمد'); assert.equal(r3.signers.length, 0); assert.equal(r3.preparedBy, 'د. أحمد');
+});
+test('التقرير لا يحوي عبارة «صدر هذا التقرير آليًا» ولا رموز البصمة في نص الشرح', () => {
+  global.UTASStats = S; const M = require('../report-model.js'); const H = require('../report-html.js');
+  const f = { scope: 'all' }, fds = S.applyFilters(ds, f), o = S.compute(fds, { highAbsenceRate: 10 });
+  const meta = { term: 'ف', generatedAt: 'x', generatedBy: 'د. اسم', signers: [{ role: 'اعتمده', name: 'د. رئيس', title: 'الرئيس' }], scopeText: 'ن', lastUpdate: 'x', attendanceMinutes: 30, fingerprint: M.fingerprintOf(o, f) };
+  const model = M.build(o, meta, { sections: M.PRESETS.executive.sections, title: 'ت' });
+  const html = H.render(model);
+  assert.ok(html.length > 1000, 'التقرير يُرسم فعلًا');
+  assert.ok(!/صدر هذا التقرير آليًا|يتيح التحقق|تتيح التحقق/.test(html));
+  assert.ok(/اعتمده/.test(html) && /د\. رئيس/.test(html) && /الرئيس/.test(html), 'كتلة التوقيع تُرسم من الموقّعين');
+  const noSig = H.render(M.build(o, Object.assign({}, meta, { signers: [] }), { sections: M.PRESETS.executive.sections, title: 'ت' }));
+  assert.ok(!/اعتمده/.test(noSig), 'بلا موقّعين لا تُرسم كتلة التوقيع');
 });

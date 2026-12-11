@@ -51,6 +51,10 @@
     state.notesF = S.filterNotes(state.notes, state.fds);
   }
   /** نموذج العرض/التصدير: يشمل ملاحظات اللجنة المصفّاة بنفس نطاق التقرير */
+  // صلاحيات الجلسة الحالية (تحدّدها مصفوفة الصلاحيات في إدارة المنصة)
+  const can = k => !!(app && app.can && app.can(k));
+  function repSections() { const sec = Object.assign({}, state.rep.sections); if (!can('notesRead')) sec.committeeNotes = 0; return sec; }
+  function visibleTabs() { return TABS.filter(([k]) => k !== 'notes' || can('notesRead')); }
   function modelFor(meta, options) { return M.build(state.out, meta || {}, Object.assign({ committeeNotes: state.notesF }, options || {})); }
 
   // ------------------------------------------------------------------ عرض
@@ -83,7 +87,7 @@
     const shown = Object.assign({}, t, { rows: t.rows.slice(0, limit) });
     if (t.rows.length > limit) shown.totals = null;
     const more = t.rows.length > limit ? `<div class="st-more"><span>يُعرض ${S.fmtInt(limit)} من ${S.fmtInt(t.rows.length)} صفًا</span><button type="button" class="st-btn ghost" data-act="more" data-id="${esc(t.id)}">عرض المزيد</button><span class="st-hint">الإجمالي والتصدير يشملان كل الصفوف.</span></div>` : '';
-    return `<div class="st-card"><div class="st-card-h"><h3>${esc(t.title)} <small>(${S.fmtInt(t.rows.length)})</small></h3><button type="button" class="st-btn ghost" data-act="csv" data-id="${esc(t.id)}">تنزيل CSV</button></div>${t.note ? `<p class="st-note">${esc(t.note)}</p>` : ''}<div class="st-scroll">${H.renderTable(shown)}</div>${more}</div>`;
+    return `<div class="st-card"><div class="st-card-h"><h3>${esc(t.title)} <small>(${S.fmtInt(t.rows.length)})</small></h3>${can('exportXlsx') ? `<button type="button" class="st-btn ghost" data-act="csv" data-id="${esc(t.id)}">تنزيل CSV</button>` : ''}</div>${t.note ? `<p class="st-note">${esc(t.note)}</p>` : ''}<div class="st-scroll">${H.renderTable(shown)}</div>${more}</div>`;
   }
   function chartsHtml(model, ids) {
     const cs = ids.map(id => model.charts.find(c => c.id === id)).filter(Boolean).map(c => `<div class="st-chart">${H.renderChart(c)}</div>`);
@@ -110,14 +114,17 @@
   }
   function builderHtml() {
     const r = state.rep;
+    if (!can('exportPdf') && !can('exportXlsx')) return '';
+    const presets = Object.entries(M.PRESETS).filter(([k]) => k !== 'committee' || can('notesRead'));
+    const secKeys = Object.keys(M.SECTION_LABELS).filter(k => k !== 'committeeNotes' || can('notesRead'));
     return `<section class="st-card st-builder" aria-labelledby="stBuilderT">
       <h3 id="stBuilderT">منشئ التقارير</h3>
       <p class="st-note">يعتمد التقرير على عوامل التصفية أعلاه. اختر نوع التقرير ثم عدّل الأقسام إن لزم.</p>
-      <div class="st-presets" role="radiogroup" aria-label="نوع التقرير">${Object.entries(M.PRESETS).map(([k, p]) => `<label class="st-preset${r.preset === k ? ' on' : ''}"><input type="radio" name="stPreset" value="${k}" ${r.preset === k ? 'checked' : ''}><b>${esc(p.label)}</b><span>${esc(p.hint)}</span></label>`).join('')}</div>
-      <fieldset class="st-sections"><legend>أقسام التقرير</legend>${Object.keys(M.SECTION_LABELS).map(k => `<label><input type="checkbox" data-sec="${k}" ${r.sections[k] ? 'checked' : ''}> ${esc(M.SECTION_LABELS[k])}</label>`).join('')}</fieldset>
+      <div class="st-presets" role="radiogroup" aria-label="نوع التقرير">${presets.map(([k, p]) => `<label class="st-preset${r.preset === k ? ' on' : ''}"><input type="radio" name="stPreset" value="${k}" ${r.preset === k ? 'checked' : ''}><b>${esc(p.label)}</b><span>${esc(p.hint)}</span></label>`).join('')}</div>
+      <fieldset class="st-sections"><legend>أقسام التقرير</legend>${secKeys.map(k => `<label><input type="checkbox" data-sec="${k}" ${r.sections[k] ? 'checked' : ''}> ${esc(M.SECTION_LABELS[k])}</label>`).join('')}</fieldset>
       <div class="st-row"><label>عنوان التقرير<input type="text" data-r="title" maxlength="120" value="${esc(r.title)}"></label>
         <label>اتجاه الصفحة<select data-r="orientation">${opt('portrait', 'طولي', r.orientation === 'portrait')}${opt('landscape', 'عرضي', r.orientation === 'landscape')}</select></label></div>
-      <div class="st-actions"><button type="button" class="st-btn primary" data-act="pdf">معاينة التقرير (PDF)</button><button type="button" class="st-btn" data-act="xlsx">تنزيل Excel</button></div>
+      <div class="st-actions">${can('exportPdf') ? '<button type="button" class="st-btn primary" data-act="pdf">معاينة التقرير (PDF)</button>' : ''}${can('exportXlsx') ? '<button type="button" class="st-btn" data-act="xlsx">تنزيل Excel</button>' : ''}</div>
       <p class="st-status" role="status" aria-live="polite"></p>
     </section>`;
   }
@@ -131,7 +138,7 @@
     const keepFocus = document.activeElement && document.activeElement.dataset ? { f: document.activeElement.dataset.f, t: document.activeElement.dataset.t, r: document.activeElement.dataset.r } : null;
     const model = modelFor({}, { sections: {}, orientation: 'portrait' });
     html += filtersHtml() + kpisHtml(state.out);
-    html += `<div class="st-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" class="st-tab${state.tab === k ? ' on' : ''}" aria-selected="${state.tab === k}" data-tab="${k}">${esc(t)}</button>`).join('')}</div>`;
+    html += `<div class="st-tabs" role="tablist">${visibleTabs().map(([k, t]) => `<button type="button" role="tab" class="st-tab${state.tab === k ? ' on' : ''}" aria-selected="${state.tab === k}" data-tab="${k}">${esc(t)}</button>`).join('')}</div>`;
     html += `<div class="st-panel" role="tabpanel">${panelHtml(model)}</div>` + builderHtml() + '</div>';
     host.innerHTML = html;
     if (keepFocus && (keepFocus.f || keepFocus.t || keepFocus.r)) {
@@ -147,18 +154,18 @@
     const ms = now.getTime();
     const fp = M.fingerprintOf(out, state.filters);
     const p2 = n => String(n).padStart(2, '0');
+    const sg = M.resolveSigners(k => app.getSetting(k), (app.getAdminName && app.getAdminName()) || '');
     return {
       term: term.semester ? `الفصل الدراسي (${term.semester}) — العام الأكاديمي ${term.academicYear || ''}` : '',
       reportNo: `UTAS-${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}-${p2(now.getHours())}${p2(now.getMinutes())}-${fp.slice(0, 4)}`,
-      generatedAt: `${S.fmtDate(S.localDateStr(ms))} ${S.fmtTime(ms)}`, generatedBy: (app.getAdminName && app.getAdminName()) || '', generatedByRole: (app.getAdminRoleLabel && app.getAdminRoleLabel()) || '',
+      generatedAt: `${S.fmtDate(S.localDateStr(ms))} ${S.fmtTime(ms)}`, generatedBy: sg.preparedBy, signers: sg.signers,
       scopeText: M.describeScope(state.filters, state.fds.range, state.ds), lastUpdate: (function () { const t = app.getLastUpdateMs ? app.getLastUpdateMs() : 0; return t ? `${S.fmtDate(S.localDateStr(t))} ${S.fmtTime(t)}` : 'غير محدد'; })(), attendanceMinutes: state.ds.attendanceMinutes,
-      fingerprint: fp, chairName: app.getSetting('supportChairName'), chairTitle: app.getSetting('supportChairTitle'),
-      approver2Name: app.getSetting('reportApprover2Name'), approver2Title: app.getSetting('reportApprover2Title')
+      fingerprint: fp
     };
   }
   function buildModel() {
     const r = state.rep;
-    return modelFor(buildMeta(state.out), { sections: r.sections, orientation: r.orientation, title: (r.title || '').trim() || M.PRESETS[r.preset].label });
+    return modelFor(buildMeta(state.out), { sections: repSections(), orientation: r.orientation, title: (r.title || '').trim() || M.PRESETS[r.preset].label });
   }
   function status(msg, isErr) { const el = host && host.querySelector('.st-status'); if (el) { el.textContent = msg || ''; el.classList.toggle('err', !!isErr); } }
   function anySection(sections) { return Object.keys(sections).some(k => sections[k]); }
@@ -175,7 +182,7 @@
   }
   function checkBeforeReport() {
     if (!state.out || !state.out.summary.examRows) { status('لا توجد بيانات ضمن عوامل التصفية الحالية.', true); return false; }
-    if (!anySection(state.rep.sections)) { status('اختر قسمًا واحدًا على الأقل في التقرير.', true); return false; }
+    if (!anySection(repSections())) { status('اختر قسمًا واحدًا على الأقل في التقرير.', true); return false; }
     return true;
   }
   async function exportXlsx() {
@@ -211,7 +218,7 @@
     await Pg.fontsReady(doc);
     const res = Pg.paginate(doc);
     fitPreview(fr);
-    ovLabel(ov, `${S.fmtInt(res.pages)} صفحة A4`);
+    ovLabel(ov, `${S.fmtInt(res.pages)} صفحة`);
     ov.querySelectorAll('[data-ov="print"],[data-ov="pdf"]').forEach(b => { b.disabled = false; });
     // النشاط داخل المعاينة يُحتسب نشاطًا للمستخدم (حتى لا تنتهي الجلسة أثناء قراءة تقرير طويل)
     const touch = () => { try { if (app.touch) app.touch(); } catch (e) { /* ignore */ } };
@@ -255,7 +262,7 @@
     const html = H.render(model, { base: new URL('.', document.baseURI).href });
     closeOverlay();
     const ov = document.createElement('div'); ov.className = 'st-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'معاينة التقرير');
-    ov.innerHTML = `<div class="st-ov-bar"><strong>${esc(model.title)}</strong><span class="st-ov-no">${esc(model.meta.reportNo)}</span><span class="st-ov-pages" role="status" aria-live="polite">جارٍ تجهيز الصفحات…</span><span class="st-ov-sp"></span><button type="button" class="st-btn primary" data-ov="pdf" disabled>تنزيل PDF</button><button type="button" class="st-btn" data-ov="print" disabled>طباعة</button><button type="button" class="st-btn" data-ov="xlsx">Excel</button><button type="button" class="st-btn ghost" data-ov="close">إغلاق</button></div><p class="st-ov-tip">«تنزيل PDF» يحفظ الملف مباشرة بصفحات A4 (صور عالية الدقة). «طباعة» يعطي PDF بنصوص قابلة للبحث: اختر الورق A4 ومقياس 100% وأوقف «الرؤوس والتذييلات».</p><iframe class="st-frame" title="معاينة التقرير"></iframe>`;
+    ov.innerHTML = `<div class="st-ov-bar"><strong>${esc(model.title)}</strong><span class="st-ov-no">${esc(model.meta.reportNo)}</span><span class="st-ov-pages" role="status" aria-live="polite">جارٍ تجهيز الصفحات…</span><span class="st-ov-sp"></span><button type="button" class="st-btn primary" data-ov="pdf" disabled>تنزيل PDF</button><button type="button" class="st-btn" data-ov="print" disabled>طباعة</button>${can('exportXlsx') ? '<button type="button" class="st-btn" data-ov="xlsx">Excel</button>' : ''}<button type="button" class="st-btn ghost" data-ov="close">إغلاق</button></div><iframe class="st-frame" title="معاينة التقرير"></iframe>`;
     document.body.appendChild(ov); document.body.classList.add('st-noscroll'); state.overlay = ov;
     const fr = ov.querySelector('iframe');
     fr.addEventListener('load', () => { preparePreview(ov, fr).catch(e => { console.error(e); ovLabel(ov, 'تعذّر تقسيم التقرير إلى صفحات'); }); }, { once: true });
@@ -288,12 +295,12 @@
     if (act === 'refresh') load(true);
     else if (act === 'reset') { state.filters = { scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '' }; state.limits = {}; recompute(); render(); }
     else if (act === 'more') { state.limits[t.dataset.id] = (state.limits[t.dataset.id] || 150) + 200; render(); }
-    else if (act === 'csv') {
+    else if (act === 'csv' && can('exportXlsx')) {
       const tab = modelFor().tables.find(x => x.id === t.dataset.id);
       if (tab) { download(new Blob([X.toCSV(tab)], { type: 'text/csv;charset=utf-8' }), `UTAS-${tab.id}-${S.localDateStr(Date.now())}.csv`); app.log('تصدير CSV', tab.title); }
     }
-    else if (act === 'pdf') openPreview();
-    else if (act === 'xlsx') exportXlsx();
+    else if (act === 'pdf' && can('exportPdf')) openPreview();
+    else if (act === 'xlsx' && can('exportXlsx')) exportXlsx();
   }
   let courseTimer = null;
   function onChange(ev) {
@@ -328,6 +335,10 @@
   U.onShow = function () { if (app && app.isAdmin()) load(false); };
   U.onAdminReady = function () { if (host && host.closest('.settings-section.active')) load(false); };
   U.onDataChanged = function () { if (state.loaded && app && app.isAdmin()) { recompute(); if (host && host.offsetParent) render(); } };
+  U.onPermsChanged = function () {
+    if (!visibleTabs().some(([k]) => k === state.tab)) state.tab = 'overview';
+    if (host && host.offsetParent && state.loaded) render();
+  };
   U.onLogout = function () {
     closeOverlay(); state.loaded = false; state.reports = []; state.requests = []; state.ds = state.fds = state.out = null; state.notes = []; state.notesF = []; state.loadedAt = 0;
     if (host) host.innerHTML = '';

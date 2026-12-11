@@ -14,8 +14,8 @@ presets.forEach(p => {
   const out = S.compute(fds, { highAbsenceRate: 10 });
   const fp = M.fingerprintOf(out, filters);
   const meta = { term: 'الفصل الدراسي الأول — العام الأكاديمي 2026/2027', reportNo: 'UTAS-20261216-' + fp.slice(0, 4),
-    generatedAt: '16/12/2026 12:00', generatedBy: 'د. أحمد عرفات حسن', generatedByRole: 'مدير النظام', scopeText: M.describeScope(filters, fds.range), lastUpdate: '12/12/2026 21:10', attendanceMinutes: 30, fingerprint: fp,
-    chairName: 'د. اسم رئيس اللجنة', chairTitle: 'رئيس لجنة دعم ومراقبة الامتحانات', approver2Name: '', approver2Title: '' };
+    generatedAt: '16/12/2026 12:00', generatedBy: 'د. أحمد عرفات حسن', scopeText: M.describeScope(filters, fds.range), lastUpdate: '12/12/2026 21:10', attendanceMinutes: 30, fingerprint: fp,
+    signers: [{ role: 'أعدّه', name: 'د. أحمد عرفات حسن', title: '' }, { role: 'راجعه', name: 'د. نائب الرئيس', title: 'نائب رئيس لجنة دعم ومراقبة الامتحانات' }, { role: 'اعتمده', name: 'د. اسم رئيس اللجنة', title: 'رئيس لجنة دعم ومراقبة الامتحانات' }] };
   const pr = M.PRESETS[p];
   const model = M.build(out, meta, { sections: pr.sections, orientation: pr.orientation, title: pr.label });
   fs.writeFileSync(path.join(__dirname, '..', '_preview', 'report-' + p + '.html'), H.render(model, { base: '../' }));

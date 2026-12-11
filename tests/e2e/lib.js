@@ -64,6 +64,7 @@ async function newPage(browser, docs, nowMs, opts) {
 }
 /** يشغّل دالة الخادم الحقيقية (lib/staff-core.js) على «Admin SDK» وهمي مبني على قاعدة بيانات الصفحة الوهمية */
 async function staffApi(page, req, nowMs) {
+  if (page.__staffMock) return req.respond(page.__staffMock);   // محاكاة أخطاء المنصة (404/500/JSON بكائن)
   const ev = (fn, ...a) => page.evaluate(fn, ...a);
   const decode = tok => { const m = /^fake\.([^.]+)\.sig$/.exec(tok || ''); if (!m) throw new Error('bad token'); return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')); };
   let logSeq = 0;
@@ -105,7 +106,8 @@ function rulesKeys() {
     committeeNotes: { only: only(fn2('validNote')), all: all(fn2('validNote')) },
     supportSessions: { only: only(block(/match \/supportSessions[\s\S]*?\n    \}/)), all: null },
     examData: { only: only(block(/match \/examData[\s\S]*?\n    \}/)), all: null },
-    supportAccess: { only: only(block(/match \/private\/supportAccess[\s\S]*?\n    \}/)), all: null }
+    supportAccess: { only: only(block(/match \/private\/supportAccess[\s\S]*?\n    \}/)), all: null },
+    permissions: { only: only(fn2('validPerms')), all: all(fn2('validPerms')) }
   };
 }
 module.exports = { ROOT, sleep, startServer, launch, newPage, writes, dbGet, dbKeys, rulesKeys };

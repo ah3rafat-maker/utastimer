@@ -128,7 +128,6 @@ table.defs-t tr{break-inside:avoid}
 .sign .tt{font-size:8.3pt;color:var(--muted);min-height:4.5mm}
 .sign .ln{margin-top:auto;border-top:.3mm solid var(--ink);padding-top:1mm;font-size:7.5pt;color:var(--muted);display:flex;justify-content:space-between}
 .stamp{position:absolute}
-.fine{margin-top:3mm;font-size:7.3pt;color:var(--muted)}
 .capturing .page{box-shadow:none}
 @page{size:A4 ${land ? 'landscape' : 'portrait'};margin:0}
 @media print{
@@ -286,15 +285,9 @@ table.defs-t tr{break-inside:avoid}
       blocks.push(`<section class="blk" data-split="tbody" data-min="2" data-title="منهجية الحساب"><h2 data-head>منهجية الحساب</h2><table class="defs-t"><tbody>${model.definitions.map(([a, b]) => `<tr><th>${esc(a)}</th><td>${esc(b)}</td></tr>`).join('')}</tbody></table></section>`);
     }
 
-    // الاعتماد: «أعدّه» باسم من أصدر التقرير ومسمّاه (دون اسم المنصة)
-    const sign = [
-      ['أعدّه', m.generatedBy || '', m.generatedByRole || ''],
-      ['رئيس لجنة دعم ومراقبة الامتحانات', m.chairName || '', m.chairTitle || '']
-    ];
-    if (m.approver2Name || m.approver2Title) sign.push(['الاعتماد', m.approver2Name || '', m.approver2Title || '']);
-    else sign.push(['الاعتماد', '', '']);
-    blocks.push(`<section class="blk"><div class="sign">${sign.map(([role, name, title]) => `<div class="box"><div class="role">${esc(role)}</div><div class="nm">${name ? nameHtml(name) : ''}</div><div class="tt">${esc(title)}</div><div class="ln"><span>التوقيع</span><span>التاريخ</span></div></div>`).join('')}</div>
-      <p class="fine">صدر هذا التقرير آليًا. الأرقام مستخرجة من بيانات النظام وقت الإصدار؛ بصمة البيانات ${ltr(m.fingerprint || '')} تتيح التحقق من مطابقة نسخة لاحقة لهذه البيانات.</p></section>`);
+    // الموقّعون: تحدّدهم إعدادات التقرير (أعدّه / راجعه / اعتمده)؛ الاسم فقط، والمسمّى الوظيفي إن فُعِّل إظهاره
+    const sign = Array.isArray(m.signers) ? m.signers : [];
+    if (sign.length) blocks.push(`<section class="blk"><div class="sign">${sign.map(x => `<div class="box"><div class="role">${esc(x.role)}</div><div class="nm">${x.name ? nameHtml(x.name) : ''}</div><div class="tt">${esc(x.title || '')}</div><div class="ln"><span>التوقيع</span><span>التاريخ</span></div></div>`).join('')}</div></section>`);
 
     const doc = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(model.title)} — ${esc(m.reportNo || '')}</title><style>${css(base, orientation)}</style></head><body class="${esc(orientation)}"><div id="tplHead" hidden>${head}</div><div id="tplFoot" hidden>${foot}</div><div id="src">${blocks.join('')}</div><div id="pages" class="pages"></div></body></html>`;
     return doc;

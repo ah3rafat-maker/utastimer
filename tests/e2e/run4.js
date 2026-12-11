@@ -53,6 +53,15 @@ async function loginStaff(pg, email, pw) {
   await pg.$eval('#staffCodeInput', (e, v) => { e.value = v; }, pw);
   await pg.click('#staffLoginBtn');
 }
+async function loginWith(browser, docsX, email, pw, opts) {
+  const pg = await L.newPage(browser, docsX, NOW, Object.assign({ accounts, acceptDialogs: true }, opts || {}));
+  await pg.goto(L.base + '/#admin', { waitUntil: 'load' });
+  await pg.waitForSelector('#staffEmailInput', { visible: true });
+  await loginStaff(pg, email, pw);
+  await pg.waitForSelector('#settingsPanel', { visible: true, timeout: 15000 });
+  await L.sleep(500);
+  return pg;
+}
 async function loginOk(browser, email, pw, opts) {
   const pg = await open(browser, opts);
   await loginStaff(pg, email, pw);
@@ -106,6 +115,21 @@ const settle = ms => L.sleep(ms || 500);
   await settle(700);
   ok('إنشاء بريد مكرر يُرفض بخطأ من الخادم', /يوجد حساب|مسجّل|مستخدم/.test(await o.$eval('#staffMgmtStatus', e => e.textContent)), await o.$eval('#staffMgmtStatus', e => e.textContent));
 
+  // أخطاء المنصة (وليس دالتنا) تُعرض مقروءة لا «[object Object]»
+  const tryAdd = async (mock) => {
+    o.__staffMock = mock;
+    await o.evaluate(() => { document.getElementById('staffNewName').value = 'اختبار خطأ'; document.getElementById('staffNewEmail').value = 'err.case@utas.test'; document.getElementById('staffNewCode').value = 'Valid-Long-Code-77'; document.getElementById('staffAddBtn').click(); });
+    await settle(500); o.__staffMock = null;
+    return o.$eval('#staffMgmtStatus', e => e.textContent);
+  };
+  let em = await tryAdd({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'The page could not be found' } }) });
+  ok('404 من المنصة بكائن JSON: رسالة عربية واضحة بلا [object Object]', !/object Object/.test(em) && /api/.test(em) && /404/.test(em), em);
+  em = await tryAdd({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: '500', message: 'A server error has occurred' } }) });
+  ok('500 من المنصة: رسالة عن تعطّل الدالة مع الرمز', !/object Object/.test(em) && /تعطّلت/.test(em) && /500/.test(em), em);
+  em = await tryAdd({ status: 401, contentType: 'text/html', body: '<html>Authentication Required</html>' });
+  ok('401 بصفحة HTML (حماية المعاينة): رسالة مفهومة', /Deployment Protection/.test(em) && /401/.test(em), em);
+  ok('لا حساب أُنشئ في هذه المحاولات', !(await L.dbGet(o, 'staff/err.case@utas.test')));
+
   // تعديل (اسم + دور + رمز جديد)
   await o.evaluate(() => document.querySelector('[data-staff-edit="new.member@utas.test"]').click()); await settle(300);
   ok('نافذة التعديل تظهر فوق كل شيء (z-index)', await o.evaluate(() => { const m = document.getElementById('staffEditModal'); return !m.classList.contains('hidden') && getComputedStyle(m).zIndex === '20000'; }));
@@ -125,7 +149,7 @@ const settle = ms => L.sleep(ms || 500);
   ok('الحذف يزيل المستند والحساب', !(await L.dbGet(o, 'staff/new.member@utas.test')) && await o.evaluate(() => !window.__ACCOUNTS__['new.member@utas.test']));
   ok('سجلات الخادم لا تحتوي أي رمز', !JSON.stringify(await o.evaluate(() => [...window.__DB__.entries()].filter(([k]) => k.startsWith('operationLogs/')))).match(/Changed-Code|Another-Long/));
   await o.screenshot({ path: path.join(OUT, '20-owner-platform.png') });
-  ok('لا أخطاء كونسول (المدير؛ يُستثنى 409 المتوقع من رفض البريد المكرر)', o.__errors.filter(e => !/favicon|404|409/.test(e)).length === 0, o.__errors.slice(0, 3).join(' || '));
+  ok('لا أخطاء كونسول (المدير؛ تُستثنى أخطاء HTTP المُحاكاة عمدًا)', o.__errors.filter(e => !/favicon|404|409|500|401/.test(e)).length === 0, o.__errors.slice(0, 3).join(' || '));
 
   // ============================================================ 2) نائب الرئيس
   console.log('— نائب رئيس اللجنة: كل الصلاحيات عدا مدير النظام');
@@ -152,11 +176,14 @@ const settle = ms => L.sleep(ms || 500);
   for (const [em, pw, who] of [['chair@utas.test', P.chair, 'رئيس اللجنة'], ['dean@utas.test', P.dean, 'عميد الكلية']]) {
     console.log('— ' + who + ': الإحصائيات والتقارير فقط');
     const v = await loginOk(browser, em, pw, { captureDownloads: true });
-    ok(who + ': قسم الإحصائيات فقط', JSON.stringify(await visibleNav(v)) === JSON.stringify(['statistics']), JSON.stringify(await visibleNav(v)));
+    ok(who + ': الإحصائيات + عرض الملاحظات (الافتراضي)', JSON.stringify(await visibleNav(v)) === JSON.stringify(['statistics', 'committee-notes']), JSON.stringify(await visibleNav(v)));
     ok(who + ': القسم النشط هو الإحصائيات', (await activeSection(v)) === 'statistics');
-    for (const sec of ['exam-file', 'platform', 'committee-notes', 'archive-log']) await v.evaluate(s => document.querySelector(`[data-settings-section-target="${s}"]`).click(), sec);
+    for (const sec of ['exam-file', 'platform', 'archive-log']) await v.evaluate(s => document.querySelector(`[data-settings-section-target="${s}"]`).click(), sec);
     await settle(300);
     ok(who + ': النقر البرمجي على أقسام محجوبة لا يفتحها', (await activeSection(v)) === 'statistics');
+    await v.evaluate(() => document.querySelector('[data-settings-section-target="committee-notes"]').click()); await settle(300);
+    ok(who + ': قسم الملاحظات للقراءة فقط (بلا نموذج إضافة)', !(await vis(v, '#noteFormCard')) && (await vis(v, '#notesList')) && !(await vis(v, '#addNoteBtn')));
+    await v.evaluate(() => document.querySelector('[data-settings-section-target="statistics"]').click()); await settle(300);
     ok(who + ': بلا زر لجنة الدعم ولا إدارة حسابات', !(await vis(v, '#adminOpenSupportBtn')) && !(await vis(v, '#staffList')));
     await v.waitForSelector('#statsRoot .st-kpis', { visible: true, timeout: 15000 });
     ok(who + ': يرى المؤشرات', true);
@@ -270,7 +297,7 @@ const settle = ms => L.sleep(ms || 500);
   ok('التقرير يعرض البنود مع أسماء من أعدّها', /حالة غش مضبوطة/.test(rep.t) && /عضو اللجنة الثاني/.test(rep.t));
   ok('«أُعدّ بواسطة» = د. أحمد عرفات حسن', rep.t.includes(OWNER_NAME) && !rep.t.includes('@'));
   ok('لا اسم كلية/جامعة/منصة ولا عدد صفوف', !/كلية|جامعة|منصة مؤقت/.test(rep.t) && !/الصفوف\s*\d/.test(rep.t));
-  ok('الشارة: عدد الصفحات', /صفحة A4/.test(await o.$eval('.st-ov-pages', e => e.textContent)));
+  ok('الشارة: عدد الصفحات بلا مقاس الورق', /^\d+ صفحة$/.test((await o.$eval('.st-ov-pages', e => e.textContent)).trim()));
   await o.waitForFunction(() => !document.querySelector('[data-ov="pdf"]').disabled);
   await o.click('[data-ov="pdf"]');
   await o.waitForFunction(() => window.__DL__ && window.__DL__.length > 0, { timeout: 60000 });
@@ -304,6 +331,106 @@ const settle = ms => L.sleep(ms || 500);
   ok('بلا استجابة ينتهي العدّاد ويُسجَّل الخروج ويظهر نموذج الدخول', (await vis(idle, '#staffEmailInput')) && !(await vis(idle, '#settingsPanel')) && !(await vis(idle, '.st-overlay')));
   await idle.__ctx.close();
   await o.__ctx.close();
+
+  // ============================================================ 8) مصفوفة صلاحيات الأدوار
+  console.log('— مصفوفة الصلاحيات: ضبط المدير، حفظها، وأثرها على كل دور (مع التحديث الفوري)');
+  const cb = (pg, k) => pg.$eval(`[data-perm-cb="${k}"]`, e => ({ c: e.checked, d: e.disabled })).catch(() => null);
+  const po = await L.newPage(browser, docs, NOW, { accounts, acceptDialogs: true });
+  await po.goto(base + '/#admin', { waitUntil: 'load' });
+  await po.waitForSelector('#loginBtn', { visible: true }); await po.click('#loginBtn');
+  await po.waitForSelector('#settingsPanel', { visible: true, timeout: 15000 }); await settle(600);
+  await po.click('[data-settings-section-target="platform"]'); await settle(600);
+  ok('بطاقة الصلاحيات ظاهرة للمدير ومصفوفتها مرسومة', (await vis(po, '#permsCard')) && !!(await po.$('#permMatrix .perm-table')));
+  ok('الافتراضي: الرئيس يرى الإحصائيات ويصدّر، والعضو بلا إحصائيات', (await cb(po, 'chair_stats')).c && (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c);
+  ok('الافتراضي: العضو يكتب الملاحظات، والعميد لا يكتبها', (await cb(po, 'member_notesWrite')).c && !(await cb(po, 'dean_notesWrite')).c);
+  ok('التصدير معطّل ما دامت الإحصائيات غير مفعّلة للدور', (await cb(po, 'member_exportPdf')).d && !(await cb(po, 'member_exportPdf')).c);
+  ok('كتابة الملاحظات تفرض خيار عرضها (مفعّل ومعطّل التعديل)', (await cb(po, 'member_notesRead')).c && (await cb(po, 'member_notesRead')).d);
+  await po.evaluate(() => document.querySelector('[data-perm-cb="member_stats"]').click()); await settle(150);
+  ok('تفعيل الإحصائيات للعضو يتيح خيارات تصديره', !(await cb(po, 'member_exportPdf')).d);
+  await po.evaluate(() => { document.querySelector('[data-perm-cb="member_exportPdf"]').click(); document.querySelector('[data-perm-cb="chair_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_stats"]').click(); }); await settle(150);
+  ok('إلغاء إحصائيات العميد يُلغي تصديره ويعطّله', !(await cb(po, 'dean_exportPdf')).c && (await cb(po, 'dean_exportPdf')).d && !(await cb(po, 'dean_exportXlsx')).c);
+  await po.click('#resetPermsBtn'); await settle(150);
+  ok('«استعادة الافتراضي» يعيد المصفوفة (دون حفظ)', (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c && (await cb(po, 'dean_stats')).c && !(await L.writes(po)).some(x => x[1] === 'settings/permissions'));
+  await po.evaluate(() => { document.querySelector('[data-perm-cb="member_stats"]').click(); document.querySelector('[data-perm-cb="member_exportPdf"]').click(); document.querySelector('[data-perm-cb="chair_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_notesRead"]').click(); });
+  await po.click('#savePermsBtn'); await settle(500);
+  const pw1 = (await L.writes(po)).filter(x => x[1] === 'settings/permissions');
+  ok('الحفظ يكتب مستندًا واحدًا في settings/permissions', pw1.length === 1 && pw1[0][0] === 'set', JSON.stringify(pw1.map(x => x[0])));
+  const pd = pw1[0] ? pw1[0][2] : {}; const pk2 = Object.keys(pd);
+  ok('مفاتيح المستند ضمن قائمة القواعد وتحوي كل المفاتيح العشرين', subset(pk2, RK.permissions.only) && hasAll(pk2, RK.permissions.all) && RK.permissions.all.length === 20, pk2.join(','));
+  ok('كل القيم منطقية، والبريد/الوقت مسجَّلان', RK.permissions.all.every(k => typeof pd[k] === 'boolean') && typeof pd.updatedAtMs === 'number' && pd.updatedBy === OWNER);
+  ok('القيم المحفوظة تطابق ما ضُبط', pd.member_stats === true && pd.member_exportPdf === true && pd.chair_exportPdf === false && pd.chair_exportXlsx === true && pd.dean_notesRead === false && pd.dean_stats === true);
+  ok('رسالة تأكيد الحفظ + تسجيل في السجل', /تم حفظ الصلاحيات/.test(await po.$eval('#permsStatus', e => e.textContent)) && (await L.writes(po)).some(x => x[1].startsWith('operationLogs/') && /صلاحيات/.test(JSON.stringify(x[2]))));
+  const saved = await L.dbGet(po, 'settings/permissions');
+  const docsP = Object.assign({}, docs, { 'settings/permissions': saved });
+
+  // الرئيس: بلا زر PDF، مع Excel/CSV
+  const pc = await loginWith(browser, docsP, 'chair@utas.test', P.chair);
+  await pc.waitForSelector('#statsRoot .st-kpis', { visible: true, timeout: 15000 });
+  await pc.evaluate(() => document.querySelector('[data-tab="days"]').click()); await settle(300);
+  ok('الرئيس (بلا تصدير PDF): لا زر معاينة/تنزيل PDF، ويظل Excel وCSV', !(await pc.$('[data-act="pdf"]')) && !!(await pc.$('[data-act="xlsx"]')) && !!(await pc.$('[data-act="csv"]')));
+  // العميد: عُطّل عرض الملاحظات فقط → لا تبويب ملاحظات ولا قسم الملاحظات
+  const pdn = await loginWith(browser, docsP, 'dean@utas.test', P.dean);
+  await pdn.waitForSelector('#statsRoot .st-kpis', { visible: true, timeout: 15000 });
+  ok('العميد (بلا عرض الملاحظات): قسم الإحصائيات فقط', JSON.stringify(await visibleNav(pdn)) === JSON.stringify(['statistics']), JSON.stringify(await visibleNav(pdn)));
+  ok('العميد: لا تبويب «ملاحظات اللجنة» ولا قسمها في منشئ التقارير', !(await pdn.$('[data-tab="notes"]')) && !(await pdn.$('[data-sec="committeeNotes"]')));
+  // العضو: مُنح الإحصائيات وتصدير PDF
+  const pm = await loginWith(browser, docsP, 'mem@utas.test', P.mem, { captureDownloads: true });
+  ok('العضو بعد منحه الإحصائيات: قسما الإحصائيات والملاحظات', JSON.stringify(await visibleNav(pm)) === JSON.stringify(['statistics', 'committee-notes']), JSON.stringify(await visibleNav(pm)));
+  await pm.evaluate(() => document.querySelector('[data-tab="days"]').click()); await settle(300);
+  ok('العضو: القسم النشط الافتراضي الإحصائيات، وزر PDF ظاهر وExcel وCSV غير ظاهرين', (await activeSection(pm)) === 'statistics' && !!(await pm.$('[data-act="pdf"]')) && !(await pm.$('[data-act="xlsx"]')) && !(await pm.$('[data-act="csv"]')));
+  await pm.evaluate(() => document.querySelector('[data-settings-section-target="committee-notes"]').click()); await settle(300);
+  ok('العضو ما زال يكتب الملاحظات (نموذج الإضافة ظاهر)', (await vis(pm, '#noteFormCard')) && (await vis(pm, '#addNoteBtn')));
+  // تحديث فوري لجلسة مفتوحة: يُسحب من الرئيس عرض الإحصائيات
+  await pc.evaluate(p => window.__dbSet('settings/permissions', Object.assign({}, p, { chair_stats: false, chair_exportXlsx: false })), saved); await settle(700);
+  ok('سحب الإحصائيات من رئيس مسجَّل الدخول يخفي القسم فورًا وينقله لقسم متاح', JSON.stringify(await visibleNav(pc)) === JSON.stringify(['committee-notes']) && (await activeSection(pc)) === 'committee-notes', JSON.stringify(await visibleNav(pc)) + ' / ' + (await activeSection(pc)));
+  await pc.evaluate(p => window.__dbSet('settings/permissions', Object.assign({}, p, { chair_exportPdf: true })), saved); await settle(700);
+  ok('إعادة منح الإحصائيات والتصدير تُظهرهما فورًا', JSON.stringify(await visibleNav(pc)) === JSON.stringify(['statistics', 'committee-notes']));
+  await pc.evaluate(() => document.querySelector('[data-settings-section-target="statistics"]').click()); await settle(500);
+  ok('وزر PDF يعود للرئيس بعد منحه', !!(await pc.$('[data-act="pdf"]')));
+  // غير المالك لا يرى بطاقة الصلاحيات
+  const dp = await loginWith(browser, docs, 'dep@utas.test', P.dep);
+  await dp.evaluate(() => document.querySelector('[data-settings-section-target="platform"]').click()); await settle(400);
+  ok('نائب الرئيس لا يرى بطاقة صلاحيات الأدوار', !(await vis(dp, '#permsCard')));
+  // مستند صلاحيات تالف: يُتجاهل وتُستعمل الافتراضيات
+  const bad = await loginWith(browser, Object.assign({}, docs, { 'settings/permissions': { chair_stats: 'yes', hack: true } }), 'chair@utas.test', P.chair);
+  ok('مستند صلاحيات بقيم غير منطقية يُتجاهل (الافتراضي يسري)', JSON.stringify(await visibleNav(bad)) === JSON.stringify(['statistics', 'committee-notes']));
+  for (const pg of [po, pc, pdn, pm, dp, bad]) await pg.__ctx.close();
+
+  // ============================================================ 9) الموقّعون في التقرير (الإعداد/المراجعة/الاعتماد)
+  console.log('— الموقّعون: اختيار من يظهر في كل خانة وإظهار المسمّى');
+  const so = await L.newPage(browser, docs, NOW, { accounts, acceptDialogs: true });
+  await so.goto(base + '/#admin', { waitUntil: 'load' });
+  await so.waitForSelector('#loginBtn', { visible: true }); await so.click('#loginBtn');
+  await so.waitForSelector('#settingsPanel', { visible: true, timeout: 15000 }); await settle(600);
+  await so.click('[data-settings-section-target="platform"]'); await settle(500);
+  ok('الشخصيات الثلاث وخانات الإعداد/المراجعة/الاعتماد موجودة', !!(await so.$('#supportDeputyNameInput')) && (await so.$$eval('#reportSignPrepareSel option', o => o.length)) === 5);
+  ok('الافتراضي: الإعداد = حساب المُصدر بلا مسمّى، المراجعة = بدون، الاعتماد = الرئيس بمسمّاه',
+    (await so.$eval('#reportSignPrepareSel', e => e.value)) === 'issuer' && !(await so.$eval('#reportShowTitlePrepare', e => e.checked)) && (await so.$eval('#reportSignReviewSel', e => e.value)) === 'none' && (await so.$eval('#reportSignApproveSel', e => e.value)) === 'chair' && (await so.$eval('#reportShowTitleApprove', e => e.checked)));
+  const setVal = (sel, v) => so.$eval(sel, (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+  await setVal('#supportChairNameInput', 'د. رئيس اللجنة'); await setVal('#supportChairTitleInput', 'رئيس لجنة دعم ومراقبة الامتحانات');
+  await setVal('#supportDeputyNameInput', 'د. نائب الرئيس'); await setVal('#supportDeputyTitleInput', 'نائب رئيس لجنة دعم ومراقبة الامتحانات');
+  await setVal('#reportSignReviewSel', 'deputy');
+  await so.$eval('#reportShowTitleReview', e => { if (!e.checked) e.click(); });
+  await so.click('#saveReportSettingsBtn'); await settle(500);
+  const cfgW = (await L.writes(so)).filter(x => x[1] === 'settings/config');
+  const cfgD = cfgW.length ? cfgW[cfgW.length - 1][2] : {};
+  ok('الحفظ يكتب مفاتيح الموقّعين الجديدة في settings/config', cfgD.supportDeputyName === 'د. نائب الرئيس' && cfgD.reportSignReview === 'deputy' && cfgD.reportShowTitleReview === '1' && cfgD.reportSignApprove === 'chair' && cfgD.reportShowTitlePrepare === '0', JSON.stringify(cfgD).slice(0, 300));
+  await so.click('[data-settings-section-target="statistics"]'); await settle(800);
+  await so.waitForSelector('[data-act="pdf"]', { visible: true, timeout: 15000 });
+  await so.click('[data-act="pdf"]');
+  await so.waitForFunction(() => { const f = document.querySelector('.st-overlay iframe'); return f && f.contentDocument && f.contentDocument.querySelector('.page'); }, { timeout: 20000 });
+  const sigTxt = await so.$eval('.st-overlay iframe', f => f.contentDocument.body.innerText);
+  const sigIdx = ['أعدّه', 'راجعه', 'اعتمده'].map(w => sigTxt.lastIndexOf(w));
+  ok('كتلة التوقيع: أعدّه ثم راجعه ثم اعتمده بالترتيب', sigIdx.every(i => i >= 0) && sigIdx[0] < sigIdx[1] && sigIdx[1] < sigIdx[2], JSON.stringify(sigIdx));
+  ok('المراجِع = نائب الرئيس بمسمّاه، والمعتمِد = الرئيس بمسمّاه', /د\. نائب الرئيس/.test(sigTxt) && /نائب رئيس لجنة دعم ومراقبة الامتحانات/.test(sigTxt) && /د\. رئيس اللجنة/.test(sigTxt));
+  ok('لا صفة/مسمّى تحت اسم المُعدّ (المدير) في الترويسة ولا في التوقيع', !/مدير النظام/.test(sigTxt));
+  ok('لا عبارة «صدر هذا التقرير آليًا» ولا جملة التحقق من مطابقة البيانات', !/صدر هذا التقرير آليًا|يتيح التحقق|تتيح التحقق/.test(sigTxt));
+  ok('شارة المعاينة بلا مقاس الورق ولا نص تعليمات التنزيل والطباعة', !/A4/.test(await so.$eval('.st-ov-bar', e => e.innerText)) && !/يحفظ الملف مباشرة|الرؤوس والتذييلات/.test(await so.$eval('.st-overlay', e => e.innerText)));
+  await so.click('.st-overlay [data-ov="close"]');
+  // الأوصاف المحذوفة من البطاقات
+  const adminTxt = await so.$eval('#settingsPanel', e => e.textContent);
+  ok('حُذفت أوصاف بطاقات الحسابات ورمز الدعم وبيانات الترويسة', !/يدخل مدير النظام عبر Google|يُحفظ الرمز كبصمة مشفّرة|تظهر أسماء المعتمِدين/.test(adminTxt));
+  await so.__ctx.close();
 
   await browser.close(); server.close();
   console.log(`\n${results.filter(Boolean).length}/${results.length} اختبارًا ناجحًا`);
