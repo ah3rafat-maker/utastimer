@@ -1,0 +1,322 @@
+rules_version = '2';
+
+// =============================================================================
+//  قواعد أمان Firestore — مؤقت الامتحانات النهائية (UTAS)
+//  هذه القواعد هي خط الدفاع الحقيقي الوحيد: أي فحص صلاحيات داخل المتصفح يمكن
+//  تجاوزه من أدوات المطوّر، أما هذه القواعد فتُنفَّذ على خوادم Google.
+//
+//  الأدوار:
+//   - مدير النظام (owner)   : حساب Google المحدّد في owner() أدناه؛ كل الصلاحيات ولا يُحذف.
+//   - نائب الرئيس (deputy)  : كل الصلاحيات عدا إدارة/حذف مدير النظام (حساب بريد + رمز).
+//   - رئيس اللجنة (chair)   : الاطلاع على الإحصائيات والتقارير فقط.
+//   - عميد الكلية (dean)    : الاطلاع على الإحصائيات والتقارير فقط.
+//   - عضو اللجنة (member)   : كتابة ملاحظات اللجنة وقراءتها فقط.
+//   حسابات الأدوار غير المدير: Firebase Authentication (بريد + رمز) يُنشئها ويعدّلها الخادم
+//   (api/staff.js) فقط، ودورها في staff/{email} لا يستطيع أي عميل الكتابة فيه.
+//   - لجنة الدعم (رمز)      : جلسة مجهولة أُنشئت بعد إدخال رمز صحيح؛ يُتحقَّق من الرمز هنا.
+//   - شاشة القاعة           : زائر بلا تسجيل دخول؛ يقرأ الجدول ويرسل الاستدعاءات/الغياب
+//                             بشرط اجتياز التحقق من البنية والحدود الزمنية.
+// =============================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- helpers
+    function owner() { return 'ah.3rafat@gmail.com'; }
+    function ownerName() { return 'د. أحمد عرفات حسن'; }
+
+    function signedIn() { return request.auth != null; }
+
+    // مدير النظام: حساب Google موثّق البريد وهو المالك
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == owner();
+    }
+
+    function staffPath() {
+      return /databases/$(database)/documents/staff/$(request.auth.token.email.lower());
+    }
+
+    // حساب عضو (بريد + رمز): بريده موثّق، وله مستند دور غير معطّل، وجلسته أحدث من آخر تغيير لرمزه/دوره
+    function isPasswordStaff() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email_verified == true
+        && exists(staffPath())
+        && get(staffPath()).data.disabled == false
+        && (!('auth_time' in request.auth.token)
+            || request.auth.token.auth_time >= get(staffPath()).data.get('tokensValidAfter', 0));
+    }
+
+    function staffRole() { return get(staffPath()).data.role; }
+
+    // المدير + نائب الرئيس: كل أعمال الإدارة (الجدول، الإعدادات، القاعات، السجل، الحسابات)
+    function isManager() { return isOwner() || (isPasswordStaff() && staffRole() == 'deputy'); }
+
+    // الاطلاع على الإحصائيات والتقارير
+    function canViewStats() {
+      return isOwner() || (isPasswordStaff() && staffRole() in ['deputy', 'chair', 'dean']);
+    }
+
+    // كتابة ملاحظات اللجنة
+    function canWriteNotes() {
+      return isOwner() || (isPasswordStaff() && staffRole() in ['deputy', 'member']);
+    }
+
+    // قراءة ملاحظات اللجنة
+    function canReadNotes() {
+      return isOwner() || (isPasswordStaff() && staffRole() in ['deputy', 'chair', 'dean', 'member']);
+    }
+
+    function myEmail() { return request.auth.token.email.lower(); }
+
+    function sessionPath() {
+      return /databases/$(database)/documents/supportSessions/$(request.auth.uid);
+    }
+
+    // جلسة لجنة الدعم (بالرمز): موجودة + غير منتهية + مرتبطة بالرمز الحالي
+    // (تغيير الرمز من الإعدادات يُلغي كل الجلسات القديمة فورًا)
+    function isSupport() {
+      return signedIn()
+        && exists(sessionPath())
+        && get(sessionPath()).data.expiresAt > request.time
+        && get(sessionPath()).data.codeHash
+           == get(/databases/$(database)/documents/private/supportAccess).data.codeHash;
+    }
+
+    // من يعالج الاستدعاءات: المديرون + لجنة الدعم بالرمز
+    function isStaff() { return isManager() || isSupport(); }
+
+    // من يقرأ بيانات الغياب والاستدعاءات: المطّلعون على الإحصائيات + لجنة الدعم بالرمز
+    function canReadOps() { return canViewStats() || isSupport(); }
+
+    function nowMs() { return request.time.toMillis(); }
+
+    // قيمة رقمية قريبة من وقت الخادم (للحد من التلاعب بالتواريخ وحجز المستندات مسبقًا)
+    function nearNow(v, pastMs, futureMs) {
+      return v is number && v >= nowMs() - pastMs && v <= nowMs() + futureMs;
+    }
+
+    function okStr(v, maxLen) { return v is string && v.size() <= maxLen; }
+
+    // ------------------------------------------------------------- settings
+    // يقرؤها الجميع (شاشات القاعات تحتاجها) ويكتبها المسؤولون فقط.
+    // يُمنع حفظ كلمات مرور أو رموز دخول داخلها نهائيًا.
+    match /settings/config {
+      allow get: if true;
+      allow create, update: if isManager()
+        && !('password' in request.resource.data)
+        && !('supportCode' in request.resource.data)
+        && request.resource.data.keys().size() < 80;
+      allow list, delete: if false;
+    }
+
+    // ------------------------------------------------------------- examData
+    match /examData/main {
+      allow get: if true;
+      allow create, update: if isManager()
+        && request.resource.data.keys().hasOnly(
+             ['rows', 'rowsJson', 'updatedAt', 'fileName', 'clearedAt', 'rowCount']);
+      allow list, delete: if false;
+    }
+
+    // ---------------------------------------------------------------- staff
+    // أدوار الأعضاء. القراءة: صاحب الحساب (لمعرفة دوره) أو المديرون. الكتابة: الخادم فقط (Admin SDK)
+    // فلا يستطيع أي عميل — حتى المدير — منح نفسه أو غيره دورًا من المتصفح.
+    match /staff/{email} {
+      allow get: if (signedIn() && request.auth.token.email_verified == true
+                     && request.auth.token.email.lower() == email)
+                    || isManager();
+      allow list: if isManager();
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------- committeeNotes
+    // ملاحظات لجنة دعم ومراقبة الامتحانات (بند لكل فترة). الكاتب يعدّل بنوده ويحذفها، والمديرون يحذفون.
+    match /committeeNotes/{id} {
+      allow get, list: if canReadNotes();
+      allow create: if canWriteNotes() && validNote(request.resource.data)
+        && request.resource.data.authorEmail == myEmail()
+        && ((isOwner() && request.resource.data.authorName == ownerName())
+            || (isPasswordStaff() && request.resource.data.authorName == get(staffPath()).data.name))
+        && nearNow(request.resource.data.createdAtMs, 900000, 900000);
+      allow update: if canWriteNotes() && resource.data.authorEmail == myEmail()
+        && validNote(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['type', 'details', 'hall', 'updatedAtMs'])
+        && nearNow(request.resource.data.updatedAtMs, 900000, 900000);
+      allow delete: if (canWriteNotes() && resource.data.authorEmail == myEmail()) || isManager();
+    }
+
+    function validNote(d) {
+      return d.keys().hasOnly(['date', 'periodKey', 'hall', 'type', 'details', 'authorEmail',
+                               'authorName', 'createdAtMs', 'updatedAtMs'])
+        && d.keys().hasAll(['date', 'periodKey', 'type', 'details', 'authorEmail', 'authorName', 'createdAtMs'])
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && okStr(d.periodKey, 24) && d.periodKey.size() > 0
+        && okStr(d.get('hall', ''), 40)
+        && d.type in ['primary_absent', 'reserve_absent', 'reserve_call', 'cheating', 'other']
+        && okStr(d.details, 1000)
+        && (d.type != 'other' || d.details.size() > 0)
+        && okStr(d.authorEmail, 254)
+        && okStr(d.authorName, 80)
+        && d.createdAtMs is number;
+    }
+
+    // ----------------------------------------------- رمز لجنة الدعم وجلساتها
+    // لا يقرأ أحد قيمة الرمز المُشتقّة من العميل؛ القواعد وحدها تقارنها.
+    match /private/supportAccess {
+      allow get: if isManager();
+      allow create, update: if isManager()
+        && request.resource.data.keys().hasOnly(['codeHash', 'updatedAt', 'updatedBy'])
+        && request.resource.data.codeHash is string
+        && request.resource.data.codeHash.matches('^[0-9a-f]{64}$');
+      allow list, delete: if false;
+    }
+
+    match /supportSessions/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['codeHash', 'createdAt', 'expiresAt'])
+        && request.resource.data.codeHash
+           == get(/databases/$(database)/documents/private/supportAccess).data.codeHash
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(12, 'h');
+      allow update: if false;
+      allow delete: if (signedIn() && request.auth.uid == uid) || isManager();
+      allow list: if false;
+    }
+
+    // ------------------------------------------------------- supportRequests
+    // استدعاءات لجنة الدعم وبلاغات الغياب وإنهاء الاختبار.
+    match /supportRequests/{id} {
+      allow get: if true;                 // الشاشة تتابع حالة طلباتها بمعرّفها
+      allow list: if canReadOps();        // القائمة الكاملة للمطّلعين على الإحصائيات ولجنة الدعم فقط
+      allow create: if validSupportRequest();
+      allow update: if (isStaff() && staffAckUpdate()) || displayAckUpdate();
+      allow delete: if isManager();
+    }
+
+    function validSupportRequest() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['hall', 'type', 'kind', 'message', 'absenceCount', 'examKey',
+                               'courseName', 'courseCode', 'section', 'sectionLabel', 'gender',
+                               'teacherReason', 'createdAtMs', 'examEndMs', 'periodText', 'status',
+                               'acknowledged', 'acknowledgedAtMs', 'displaySeenAck'])
+        && d.keys().hasAll(['hall', 'type', 'createdAtMs', 'examEndMs', 'periodText', 'status', 'acknowledged'])
+        && okStr(d.hall, 40) && d.hall.size() > 0
+        && okStr(d.type, 60)
+        && d.get('kind', '') in ['', 'absence', 'earlyFinish']
+        && okStr(d.get('message', ''), 500)
+        && okStr(d.get('examKey', ''), 400)
+        && okStr(d.get('courseName', ''), 200)
+        && okStr(d.get('courseCode', ''), 40)
+        && okStr(d.get('section', ''), 20)
+        && okStr(d.get('sectionLabel', ''), 30)
+        && okStr(d.get('gender', ''), 10)
+        && okStr(d.get('teacherReason', ''), 100)
+        && okStr(d.periodText, 40)
+        && d.get('absenceCount', 0) is number
+        && d.get('absenceCount', 0) >= 0 && d.get('absenceCount', 0) <= 3000
+        && nearNow(d.createdAtMs, 900000, 900000)
+        && d.examEndMs is number
+        && d.examEndMs > nowMs() - 7200000 && d.examEndMs < nowMs() + 43200000
+        && d.status == 'pending'
+        && d.acknowledged == false
+        && d.get('acknowledgedAtMs', 0) == 0
+        && d.get('displaySeenAck', false) == false;
+    }
+
+    // اللجنة/المسؤول: استلام الطلب أو أرشفته فقط، دون تعديل محتواه
+    function staffAckUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['acknowledged', 'status', 'acknowledgedAtMs', 'archived', 'archivedAtMs'])
+        && request.resource.data.status in ['pending', 'acknowledged', 'archived'];
+    }
+
+    // الشاشة: تأكيد أنها عرضت إشعار الاستلام فقط
+    function displayAckUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displaySeenAck'])
+        && request.resource.data.displaySeenAck == true;
+    }
+
+    // ------------------------------------------------------ attendanceReports
+    match /attendanceReports/{id} {
+      allow get: if true;                 // الشاشة تتحقق من إرسال الغياب سابقًا
+      allow list: if canReadOps();
+      allow create: if validAttendance();
+      allow update, delete: if isManager();
+    }
+
+    function validAttendance() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['hall', 'periodText', 'totalAbsence', 'submittedAtMs', 'examEndMs',
+                               'sessionId', 'date', 'details'])
+        && d.keys().hasAll(['hall', 'periodText', 'totalAbsence', 'submittedAtMs', 'examEndMs', 'details'])
+        && okStr(d.hall, 40) && d.hall.size() > 0
+        && okStr(d.periodText, 40)
+        && d.totalAbsence is number && d.totalAbsence >= 0 && d.totalAbsence <= 20000
+        && nearNow(d.submittedAtMs, 900000, 900000)
+        && d.examEndMs is number
+        && d.examEndMs > nowMs() - 7200000 && d.examEndMs < nowMs() + 43200000
+        && okStr(d.get('sessionId', ''), 100)
+        && okStr(d.get('date', ''), 20)
+        && d.details is list && d.details.size() <= 60;
+    }
+
+    // ------------------------------------------------------------- hallLocks
+    match /hallLocks/{id} {
+      allow get: if true;
+      allow list: if isManager();
+      allow create: if validLock();
+      allow update: if isManager() || lockHeartbeat() || lockTakeover();
+      allow delete: if true;              // تحرير القاعة عند الخروج (خطر منخفض، انظر وثيقة المراجعة)
+    }
+
+    function validLock() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['hall', 'periodText', 'sessionId', 'openedAtMs', 'updatedAtMs',
+                               'forceClose', 'userAgent'])
+        && okStr(d.hall, 40) && d.hall.size() > 0
+        && okStr(d.periodText, 40)
+        && okStr(d.sessionId, 100) && d.sessionId.size() > 0
+        && okStr(d.get('userAgent', ''), 300)
+        && nearNow(d.openedAtMs, 900000, 900000)
+        && nearNow(d.updatedAtMs, 900000, 900000)
+        && d.forceClose == false;
+    }
+
+    function lockHeartbeat() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAtMs'])
+        && nearNow(request.resource.data.updatedAtMs, 900000, 900000);
+    }
+
+    // الاستحواذ على قاعة: فقط إن كانت محررة، أو متوقفة عن النبض، أو من الجلسة نفسها
+    function lockTakeover() {
+      return validLock()
+        && (resource.data.get('forceClose', false) == true
+            || resource.data.get('updatedAtMs', 0) < nowMs() - 150000
+            || resource.data.get('sessionId', '') == request.resource.data.sessionId);
+    }
+
+    // --------------------------------------------------------- operationLogs
+    // سجل تدقيق غير قابل للتعديل أو الحذف (حتى من المسؤولين).
+    match /operationLogs/{id} {
+      allow read: if isManager();
+      allow create: if isManager()
+        && request.resource.data.keys().hasOnly(['action', 'details', 'user', 'atMs', 'at'])
+        && request.resource.data.user == myEmail()
+        && okStr(request.resource.data.action, 120)
+        && okStr(request.resource.data.get('details', ''), 600)
+        && nearNow(request.resource.data.atMs, 900000, 900000);
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------ default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

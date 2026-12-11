@@ -1,13 +1,11 @@
 const STORE_KEYS = {
   exams: "finalExamTimer.exams",
-  password: "finalExamTimer.password",
   lastHall: "finalExamTimer.lastHall",
   preview: "finalExamTimer.previewMode",
   semester: "finalExamTimer.semester",
   academicYear: "finalExamTimer.academicYear",
   fileName: "finalExamTimer.exams.fileName",
   examsMirror: "examTimerData",
-  supportCode: "finalExamTimer.supportCode",
   attendanceTime: "finalExamTimer.attendanceTime",
   supportChairName: "finalExamTimer.supportChairName",
   supportChairTitle: "finalExamTimer.supportChairTitle",
@@ -23,13 +21,45 @@ const STORE_KEYS = {
   operationLog: "finalExamTimer.operationLog"
 };
 
-const DEFAULT_PASSWORD = "1234";
+// تنبيه أمني: لا توجد كلمات مرور أو رموز افتراضية. الدخول للمسؤولين عبر Google فقط،
+// ورمز لجنة الدعم يُتحقَّق منه في قواعد Firestore (انظر firestore.rules).
 const FIRESTORE_DOCS = {
   settings: ["settings", "config"],
   exams: ["examData", "main"]
 };
 
 const PRIMARY_ADMIN_EMAIL = "ah.3rafat@gmail.com";
+const OWNER_NAME = "د. أحمد عرفات حسن";
+// الأدوار: مدير النظام (حساب Google) + أدوار حسابات البريد والرمز (يديرها الخادم). التنفيذ الفعلي في قواعد Firestore.
+const ROLE_LABELS = {
+  owner: "مدير النظام",
+  deputy: "نائب رئيس لجنة دعم ومراقبة الامتحانات",
+  chair: "رئيس لجنة دعم ومراقبة الامتحانات",
+  dean: "عميد الكلية",
+  member: "عضو لجنة دعم ومراقبة الامتحانات"
+};
+const ROLE_KEYS = ["owner", "deputy", "chair", "dean", "member"];
+const MANAGER_ROLES = ["owner", "deputy"];
+const STATS_ROLES = ["owner", "deputy", "chair", "dean"];
+const NOTES_WRITE_ROLES = ["owner", "deputy", "member"];
+const NOTE_TYPES = {
+  primary_absent: "غياب مراقب أساسي",
+  reserve_absent: "غياب مراقب احتياطي",
+  reserve_call: "استدعاء احتياطي",
+  cheating: "حالة غش",
+  other: "أخرى"
+};
+const STAFF_API_PATH = "/api/staff";
+
+// حدود الأمان للملفات والبيانات
+const MAX_EXCEL_BYTES = 8 * 1024 * 1024;     // أقصى حجم لملف Excel
+const MAX_EXCEL_ROWS = 6000;                 // أقصى عدد صفوف يُقرأ من الملف
+const MAX_CELL_LENGTH = 300;                 // أقصى طول لقيمة الخلية
+const EXAM_DOC_MAX_BYTES = 900000;           // حد مستند Firestore ≈ 1MiB — نترك هامشًا
+const SUPPORT_SESSION_MS = 11 * 60 * 60 * 1000;
+const EXAM_COLUMNS = ["رمز المقرر", "اسم المقرر", "الشعبة", "اليوم", "التاريخ", "الفترة", "عدد الطلاب", "القاعة"];
+const LEGACY_SECRET_LOCAL_KEYS = ["finalExamTimer.password", "finalExamTimer.supportCode", "finalExamTimer.adminLoggedIn", "finalExamTimer.supportLoggedIn"];
+try { LEGACY_SECRET_LOCAL_KEYS.forEach(k => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch {}
 
 let cloudDb = null;
 let cloudReady = false;
@@ -43,9 +73,17 @@ let cloudFirstSyncResolved = false;
 let pendingCloudUploadAfterInit = false;
 let cloudAuth = null;
 let cloudAuthReady = false;
+let authInitialResolved = false;
+let supportAccessGranted = false;
+let lastKnownExamsUpdatedAt = 0;
+let hallRequestWatchers = new Map();
 let adminUserEmail = "";
 let adminAuthorized = false;
-let adminsUnsubscribe = null;
+let adminRole = "";
+let adminName = "";
+let staffUnsubscribe = null;
+let notesUnsubscribe = null;
+let committeeNotesCache = [];
 let wakeLock = null;
 let wakeLockRequested = false;
 let supportRequestsUnsubscribe = null;
@@ -88,9 +126,13 @@ function hasFirebaseAuth(){
 function normalizeEmail(email){
   return String(email || "").trim().toLowerCase();
 }
-function adminDoc(email){
+function staffDoc(email){
   if (!cloudDb) return null;
-  return cloudDb.collection("admins").doc(normalizeEmail(email));
+  return cloudDb.collection("staff").doc(normalizeEmail(email));
+}
+function committeeNotesCollection(){
+  if (!cloudDb) return null;
+  return cloudDb.collection("committeeNotes");
 }
 function supportRequestsCollection(){
   if (!cloudDb) return null;
@@ -132,7 +174,8 @@ function clearLocalExamRelatedStorage(){
   } catch {}
 }
 function getCurrentAdminLabel(){
-  return adminUserEmail || sessionStorage.getItem("finalExamTimer.firebaseAuthUser") || "مسؤول";
+  const u = cloudAuth && cloudAuth.currentUser;
+  return (u && u.email) ? normalizeEmail(u.email) : (adminUserEmail || "مسؤول");   // السجل يحفظ البريد (تفرضه القواعد)؛ الاسم للعرض فقط
 }
 function pushLocalOperationLog(entry){
   try {
@@ -142,9 +185,10 @@ function pushLocalOperationLog(entry){
   } catch {}
 }
 function logAdminOperation(action, details=""){
-  const entry = { action, details, user:getCurrentAdminLabel(), atMs:Date.now(), at:new Date().toISOString() };
+  const entry = { action:String(action || "").slice(0, 120), details:String(details || "").slice(0, 600), user:getCurrentAdminLabel(), atMs:Date.now(), at:new Date().toISOString() };
   pushLocalOperationLog(entry);
-  if (operationLogsCollection()) operationLogsCollection().add(entry).catch(()=>{});
+  // السجل السحابي غير قابل للتعديل أو الحذف، وتفرض القواعد أن يطابق user بريد الحساب الموثّق.
+  if (operationLogsCollection() && adminSessionActive()) operationLogsCollection().add(entry).catch(()=>{});
   renderOperationLog();
 }
 async function renderOperationLog(){
@@ -164,8 +208,15 @@ async function renderOperationLog(){
   }).join("");
   box.innerHTML = `<table class="support-hall-table"><thead><tr><th>التاريخ</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${body || '<tr><td colspan="4">لا توجد عمليات مسجلة بعد.</td></tr>'}</tbody></table>`;
 }
-function getSupportCode(){
-  return String((cloudSettingsCache && cloudSettingsCache.supportCode) || localStorage.getItem(STORE_KEYS.supportCode) || "2026");
+// اشتقاق بصمة الرمز في المتصفح (PBKDF2). لا يُخزَّن الرمز نفسه في أي مكان؛
+// والبصمة تُحفظ في مستند private/supportAccess الذي لا يقرؤه العملاء أبدًا،
+// وتقارنها قواعد Firestore نفسها عند إنشاء جلسة الدعم.
+async function deriveSupportCodeHash(code){
+  if (!window.crypto || !window.crypto.subtle) throw new Error("CRYPTO_UNAVAILABLE");
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(String(code)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", hash:"SHA-256", salt: enc.encode("utas-exam-timer/support-code/v1"), iterations: 150000 }, keyMaterial, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 function getAttendanceTimeMinutes(){
   const raw = (cloudSettingsCache && cloudSettingsCache.attendanceTime) || localStorage.getItem(STORE_KEYS.attendanceTime) || "30";
@@ -198,67 +249,117 @@ function hallLocksCollection(){
   if (!cloudDb) return null;
   return cloudDb.collection("hallLocks");
 }
-function isSupportLoggedIn(){
-  return sessionStorage.getItem("finalExamTimer.supportLoggedIn") === "true";
+// جلسة عضو موثّقة بأي دور (مدير/نائب/رئيس/عميد/عضو لجنة)
+function staffSessionActive(){
+  const u = cloudAuth && cloudAuth.currentUser;
+  return !!(u && !u.isAnonymous && adminAuthorized && ROLE_KEYS.includes(adminRole));
 }
+// جلسة بصلاحية الإدارة الكاملة (مدير النظام أو نائب الرئيس): كل بوابات الكتابة المشتركة تمرّ من هنا
+function adminSessionActive(){
+  return staffSessionActive() && MANAGER_ROLES.includes(adminRole);
+}
+function sessionCanViewStats(){ return staffSessionActive() && STATS_ROLES.includes(adminRole); }
+function sessionCanWriteNotes(){ return staffSessionActive() && NOTES_WRITE_ROLES.includes(adminRole); }
+function sessionIsOwner(){ return staffSessionActive() && adminRole === "owner"; }
+function supportSessionActive(){
+  return !!(supportAccessGranted || adminSessionActive());
+}
+function isSupportLoggedIn(){ return supportSessionActive(); }
 function setAdminSupportButtonVisible(visible){
   const btn = document.getElementById("adminOpenSupportBtn");
   if (btn) btn.classList.toggle("hidden", !visible);
 }
-async function ensurePrimaryAdminDoc(){
-  if (!cloudDb) return false;
-  return true;
-}
-async function isAuthorizedAdmin(email){
-  const normalized = normalizeEmail(email);
-  if (!normalized || !cloudDb) return false;
-  if (normalized === PRIMARY_ADMIN_EMAIL) {
-    await ensurePrimaryAdminDoc();
-    return true;
+// يحدد هوية العضو ودوره: المالك = حساب Google الموثّق؛ غيره = حساب بريد/رمز له مستند دور فعّال وجلسة أحدث من آخر تغيير لرمزه.
+async function resolveStaffIdentity(user){
+  const email = normalizeEmail(user && user.email);
+  if (!email || !cloudDb || user.emailVerified === false) return null;
+  const providers = (user.providerData || []).map(p => p && p.providerId);
+  if (email === PRIMARY_ADMIN_EMAIL) {
+    return providers.includes("google.com") ? { role: "owner", name: OWNER_NAME } : null;
   }
+  if (!providers.includes("password")) return null;
   try {
-    const snap = await adminDoc(normalized).get();
-    return snap.exists;
+    const snap = await staffDoc(email).get();
+    if (!snap.exists) return null;
+    const d = snap.data() || {};
+    if (d.disabled !== false || !ROLE_KEYS.includes(d.role) || d.role === "owner") return null;
+    const tr = await user.getIdTokenResult();
+    const authTime = Number(tr && tr.claims && tr.claims.auth_time) || 0;
+    if (authTime && authTime < Number(d.tokensValidAfter || 0)) return null;   // جلسة أقدم من تغيير الرمز/الدور
+    return { role: d.role, name: String(d.name || "").slice(0, 80) || email };
   } catch (err) {
     console.error(err);
-    return false;
+    return null;
   }
 }
+async function checkOwnSupportSession(uid){
+  if (!cloudDb || !uid) return false;
+  try {
+    const snap = await cloudDb.collection("supportSessions").doc(uid).get();
+    if (!snap.exists) return false;
+    const exp = snap.data() && snap.data().expiresAt;
+    const ms = exp && typeof exp.toMillis === "function" ? exp.toMillis() : 0;
+    return ms > Date.now();
+  } catch { return false; }
+}
+let authStateSerial = 0;
+let supportLoginInFlight = false;   // أثناء إنشاء جلسة الدعم لا يُسمح لفحص قديم بالكتابة فوق النتيجة
+async function handleAuthStateChanged(user){
+  const serial = ++authStateSerial;
+  if (user && user.isAnonymous && supportLoginInFlight) { authInitialResolved = true; return; }
+  adminAuthorized = false;
+  adminUserEmail = "";
+  adminRole = "";
+  adminName = "";
+  // لا تُخفَّض صلاحية جلسة الدعم قبل اكتمال الفحص؛ وإلا حوّلت الصفحةُ اللجنةَ إلى الدخول أثناء الفحص.
+  if (!user || !user.isAnonymous) supportAccessGranted = false;
+  if (!user) {
+    authInitialResolved = true;
+    setCloudStatus(cloudStatusText || "متصل بالمزامنة السحابية عبر Firestore.");
+    syncAuthDependentUi();
+    return;
+  }
+  if (user.isAnonymous) {
+    // جلسة لجنة الدعم (مجهولة) — ليست صلاحية مسؤول.
+    const granted = await checkOwnSupportSession(user.uid);
+    if (serial !== authStateSerial) return;
+    supportAccessGranted = granted;
+    authInitialResolved = true;
+    syncAuthDependentUi();
+    return;
+  }
+  const email = normalizeEmail(user.email);
+  const ident = await resolveStaffIdentity(user);
+  if (serial !== authStateSerial) return;
+  authInitialResolved = true;
+  if (!ident) {
+    setCloudStatus("تم تسجيل الدخول بحساب غير مصرح له.");
+    if (location.hash === "#admin") alert("هذا الحساب غير مصرح له بالدخول، أو جرى تعطيله أو تغيير رمزه. تواصل مع مدير النظام.");
+    try { await cloudAuth.signOut(); } catch {}
+    return;
+  }
+  adminAuthorized = true;
+  adminUserEmail = email;
+  adminRole = ident.role;
+  adminName = ident.name;
+  setCloudStatus(`متصل بالمزامنة السحابية: ${ident.name} (${ROLE_LABELS[ident.role]})`);
+  syncAuthDependentUi();
+}
 function initCloudAuth(){
-  if (!hasFirebaseConfig() || !hasFirebaseAuth()) return;
+  if (!hasFirebaseConfig() || !hasFirebaseAuth()) { authInitialResolved = true; return; }
   try {
     cloudAuth = window.firebase.auth();
     cloudAuthReady = true;
-    cloudAuth.onAuthStateChanged(async user => {
-      adminUserEmail = user && user.email ? normalizeEmail(user.email) : "";
-      adminAuthorized = false;
-      if (user) {
-        sessionStorage.setItem("finalExamTimer.firebaseAuthUser", user.email || "authenticated");
-        adminAuthorized = await isAuthorizedAdmin(user.email);
-        if (!adminAuthorized) {
-          setCloudStatus(`تم تسجيل الدخول بحساب غير مصرح له: ${user.email}`);
-          if (location.hash === "#admin") alert("هذا الحساب غير مصرح له بالدخول إلى الإعدادات.");
-          await cloudAuth.signOut();
-          return;
-        }
-        setCloudStatus(`متصل بالمزامنة السحابية كمسؤول: ${user.email}`);
-        if (location.hash === "#admin" && sessionStorage.getItem("finalExamTimer.adminLoggedIn") === "true") {
-          loadAdminsList();
-        }
-      } else {
-        sessionStorage.removeItem("finalExamTimer.firebaseAuthUser");
-        adminAuthorized = false;
-        setCloudStatus(cloudStatusText || "متصل بالمزامنة السحابية عبر Firestore.");
-      }
-    });
+    cloudAuth.onAuthStateChanged(user => { handleAuthStateChanged(user).catch(err => { console.error(err); authInitialResolved = true; }); });
   } catch (err) {
     console.error(err);
     cloudAuthReady = false;
+    authInitialResolved = true;
   }
 }
+// الفشل مغلق: بدون جلسة مسؤول حقيقية وموثّقة لا يُسمح بأي كتابة مشتركة.
 function isAdminAuthenticatedForWrite(){
-  if (!cloudAuthReady) return true;
-  return !!(cloudAuth && cloudAuth.currentUser && adminAuthorized);
+  return adminSessionActive();
 }
 function cloudValueToArray(value){
   if (Array.isArray(value)) return value.filter(Boolean);
@@ -272,29 +373,27 @@ function cloudValueToArray(value){
 }
 function extractRowsFromCloudDoc(data){
   if (!data) return null;
+  // الصيغة الجديدة: rowsJson فقط (تجنّب تكرار البيانات داخل مستند حدّه 1MiB).
+  if (typeof data.rowsJson === "string" && data.rowsJson.trim()) {
+    try { const parsed = JSON.parse(data.rowsJson); if (Array.isArray(parsed)) return parsed; } catch {}
+  }
   const rowsDirect = cloudValueToArray(data.rows);
   if (rowsDirect) return rowsDirect;
   const rowsData = cloudValueToArray(data.examsData);
   if (rowsData) return rowsData;
-  if (typeof data.rowsJson === "string" && data.rowsJson.trim()) {
-    try { const parsed = JSON.parse(data.rowsJson); return Array.isArray(parsed) ? parsed : null; } catch { return null; }
-  }
   if (typeof data.examsJson === "string" && data.examsJson.trim()) {
     try { const parsed = JSON.parse(data.examsJson); return Array.isArray(parsed) ? parsed : null; } catch { return null; }
   }
   return null;
 }
 function isCloudEnabled(){ return cloudReady && hasFirebaseConfig(); }
-function getAdminPassword(){
-  return String((cloudSettingsCache && cloudSettingsCache.password) || localStorage.getItem(STORE_KEYS.password) || DEFAULT_PASSWORD);
-}
 function requireCloudForSharedSave(){
   if (!isCloudEnabled()) {
     alert("المزامنة السحابية غير مفعلة. لن تنتقل التعديلات بين الأجهزة. تأكد من firebase-config.js وقواعد Firestore.");
     return false;
   }
   if (!isAdminAuthenticatedForWrite()) {
-    alert("يجب تسجيل الدخول بحساب Google مصرح له قبل حفظ التعديلات.");
+    alert("يجب تسجيل الدخول بحساب إدارة مصرّح له قبل حفظ التعديلات (قد تكون الجلسة انتهت أو لا تملك صلاحية التعديل).");
     return false;
   }
   return true;
@@ -366,17 +465,12 @@ function initCloudSync(){
     setCloudStatus("متصل بالمزامنة السحابية عبر Firestore.");
 
     firestoreDoc(FIRESTORE_DOCS.exams).onSnapshot(snap => {
+      // القراءة فقط: لا تقوم شاشات العرض بأي كتابة على بيانات الامتحانات (ثغرة سابقة: رفع تلقائي من أي زائر).
       if (snap.exists) {
         const data = snap.data() || {};
         const rows = extractRowsFromCloudDoc(data);
+        lastKnownExamsUpdatedAt = Number(data.updatedAt || 0) || 0;
         if (rows) applyCloudRows(rows, data.updatedAt || Date.now());
-      } else {
-        // أول تشغيل: ارفع البيانات المحلية/التجريبية إلى Firestore حتى تصبح مشتركة.
-        const localRows = getStoredExams();
-        if (Array.isArray(localRows) && localRows.length && !pendingCloudUploadAfterInit) {
-          pendingCloudUploadAfterInit = true;
-          saveCloudExams(localRows).finally(() => pendingCloudUploadAfterInit = false);
-        }
       }
       cloudFirstSyncResolved = true;
     }, err => {
@@ -387,15 +481,14 @@ function initCloudSync(){
 
     firestoreDoc(FIRESTORE_DOCS.settings).onSnapshot(snap => {
       const settings = snap.exists ? (snap.data() || {}) : {};
-      if (!snap.exists) saveCloudSettings({ password: DEFAULT_PASSWORD, supportCode: localStorage.getItem(STORE_KEYS.supportCode) || "2026", attendanceTime: localStorage.getItem(STORE_KEYS.attendanceTime) || "30", supportChairName: localStorage.getItem(STORE_KEYS.supportChairName) || "", supportChairTitle: localStorage.getItem(STORE_KEYS.supportChairTitle) || "", beepStartDuration: localStorage.getItem(STORE_KEYS.beepStartDuration) || "3", beepHalfDuration: localStorage.getItem(STORE_KEYS.beepHalfDuration) || "3", beepFifteenDuration: localStorage.getItem(STORE_KEYS.beepFifteenDuration) || "1", beepEndDuration: localStorage.getItem(STORE_KEYS.beepEndDuration) || "10", beepStartEnabled: localStorage.getItem(STORE_KEYS.beepStartEnabled) || "true", beepHalfEnabled: localStorage.getItem(STORE_KEYS.beepHalfEnabled) || "true", beepFifteenEnabled: localStorage.getItem(STORE_KEYS.beepFifteenEnabled) || "true", beepEndEnabled: localStorage.getItem(STORE_KEYS.beepEndEnabled) || "true", semester: localStorage.getItem(STORE_KEYS.semester) || "ربيع", academicYear: localStorage.getItem(STORE_KEYS.academicYear) || "2025 - 2026", createdAt: Date.now() });
+      // (حُذف الإنشاء التلقائي لمستند الإعدادات من أي زائر — كان يكتب كلمة المرور الافتراضية ورمز الدعم علنًا)
       cloudSettingsCache = settings;
+      purgeLegacySecretsIfNeeded();
       applyForceReleaseFromSettings(settings);
       suppressCloudSave = true;
-      if (settings.password) localStorage.setItem(STORE_KEYS.password, String(settings.password));
       if (settings.semester) localStorage.setItem(STORE_KEYS.semester, String(settings.semester));
       if (settings.academicYear) localStorage.setItem(STORE_KEYS.academicYear, String(settings.academicYear));
       if (settings.fileName) localStorage.setItem(STORE_KEYS.fileName, String(settings.fileName));
-      if (settings.supportCode) localStorage.setItem(STORE_KEYS.supportCode, String(settings.supportCode));
       if (settings.attendanceTime) localStorage.setItem(STORE_KEYS.attendanceTime, String(settings.attendanceTime));
       if (settings.supportChairName) localStorage.setItem(STORE_KEYS.supportChairName, String(settings.supportChairName));
       if (settings.supportChairTitle) localStorage.setItem(STORE_KEYS.supportChairTitle, String(settings.supportChairTitle));
@@ -426,25 +519,75 @@ function initCloudSync(){
     setCloudStatus("خطأ في الاتصال بالمزامنة السحابية. تحقق من firebase-config.js وقواعد Firestore.");
   }
 }
-function saveCloudExams(rows){
-  if (!cloudReady || suppressCloudSave) return Promise.resolve(false);
+// حذف الحقول السرية القديمة (password / supportCode) من المستند العام مرة واحدة عند دخول مسؤول.
+let legacyPurgeRunning = false;
+// أي كتابة إلى settings/config يجب ألا تُبقي password/supportCode القديمين (تمنعها القواعد)؛ نُضمّن حذفهما إن كانا ما زالا موجودين.
+function withLegacySecretDeletes(payload){
+  const s = cloudSettingsCache || {};
+  if (s.password === undefined && s.supportCode === undefined) return payload;
+  const del = window.firebase.firestore.FieldValue.delete();
+  return Object.assign({}, payload, { password: del, supportCode: del });
+}
+async function purgeLegacySecretsIfNeeded(){
+  if (legacyPurgeRunning || !cloudReady || !adminSessionActive()) return;
+  const s = cloudSettingsCache || {};
+  if (s.password === undefined && s.supportCode === undefined) return;
+  legacyPurgeRunning = true;
+  try {
+    const del = window.firebase.firestore.FieldValue.delete();
+    await firestoreDoc(FIRESTORE_DOCS.settings).set({ password: del, supportCode: del }, { merge: true });
+    delete cloudSettingsCache.password; delete cloudSettingsCache.supportCode;
+    logAdminOperation("تنظيف أمني", "حذف كلمة المرور القديمة ورمز الدعم القديم من الإعدادات العامة");
+    showAppToast("تم حذف الرموز القديمة المكشوفة. عيّن رمز دخول جديدًا للجنة الدعم من «إدارة المنصة».", 6000);
+  } catch (err) { console.error(err); }
+  finally { legacyPurgeRunning = false; }
+}
+
+async function saveCloudExams(rows){
+  if (!cloudReady || suppressCloudSave) return false;
+  if (!isAdminAuthenticatedForWrite()) { setCloudStatus("غير مصرح: لا توجد جلسة مسؤول صالحة."); return false; }
   try {
     const safeRows = Array.isArray(rows) ? rows : [];
+    const rowsJson = JSON.stringify(safeRows);
+    const bytes = new Blob([rowsJson]).size;
+    if (bytes > EXAM_DOC_MAX_BYTES) {
+      alert(`حجم بيانات الامتحانات (${Math.round(bytes/1024)} ك.ب) يتجاوز الحد المسموح في Firestore (حوالي 900 ك.ب). قلّل الأعمدة غير الضرورية أو قسّم الجدول.`);
+      return false;
+    }
     const stamp = Date.now();
     const fileName = localStorage.getItem(STORE_KEYS.fileName) || (cloudSettingsCache && cloudSettingsCache.fileName) || "";
-    return firestoreDoc(FIRESTORE_DOCS.exams).set({ rows: safeRows, rowsJson: JSON.stringify(safeRows), updatedAt: stamp, fileName }, { merge: true })
-      .then(() => firestoreDoc(FIRESTORE_DOCS.settings).set({ updatedAt: stamp, fileName }, { merge: true }))
-      .then(() => { setCloudStatus("تم حفظ البيانات سحابيًا ومزامنتها."); return true; })
-      .catch(err => { console.error(err); setCloudStatus("تعذر حفظ البيانات في Firestore. تحقق من Rules."); alert("لم يتم حفظ البيانات سحابيًا. تحقق من قواعد Firestore."); return false; });
+    const ref = firestoreDoc(FIRESTORE_DOCS.exams);
+    // معاملة تمنع الكتابة فوق تعديلات جهاز آخر (lost update). الكتابة كاملة (بلا merge) فتزول أي حقول قديمة لا تقبلها القواعد.
+    await cloudDb.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const remote = snap.exists ? Number((snap.data() || {}).updatedAt || 0) : 0;
+      if (lastKnownExamsUpdatedAt > 0 && remote > lastKnownExamsUpdatedAt) throw new Error("EXAM_CONFLICT");
+      tx.set(ref, { rowsJson, rowCount: safeRows.length, updatedAt: stamp, fileName });
+    });
+    lastKnownExamsUpdatedAt = stamp;
+    await firestoreDoc(FIRESTORE_DOCS.settings).set(withLegacySecretDeletes({ updatedAt: stamp, fileName }), { merge: true });
+    setCloudStatus("تم حفظ البيانات سحابيًا ومزامنتها.");
+    return true;
+  } catch (err) {
+    console.error(err);
+    if (String(err && err.message).includes("EXAM_CONFLICT")) {
+      setCloudStatus("تعارض: عُدّلت البيانات من جهاز آخر.");
+      alert("عُدّلت بيانات الامتحانات من جهاز أو مسؤول آخر أثناء عملك، لذلك لم يُحفظ تعديلك حمايةً لتلك التعديلات.\nسيتم تحميل أحدث نسخة تلقائيًا؛ راجعها ثم أعد تنفيذ تعديلك.");
+      return false;
+    }
+    setCloudStatus("تعذر حفظ البيانات في Firestore. تحقق من Rules.");
+    alert("لم يتم حفظ البيانات سحابيًا. تحقق من قواعد Firestore وصلاحيات حسابك.");
+    return false;
   }
-  catch (err) { console.error(err); setCloudStatus("تعذر حفظ البيانات في Firestore."); return Promise.resolve(false); }
 }
 function saveCloudSettings(partial){
   if (!cloudReady || suppressCloudSave) return Promise.resolve(false);
+  if (!isAdminAuthenticatedForWrite()) return Promise.resolve(false);
   try {
     const payload = { ...(partial || {}), settingsUpdatedAt: Date.now() };
+    delete payload.password; delete payload.supportCode;
     cloudSettingsCache = { ...(cloudSettingsCache || {}), ...payload };
-    return firestoreDoc(FIRESTORE_DOCS.settings).set(payload, { merge: true }).then(() => true).catch(err => {
+    return firestoreDoc(FIRESTORE_DOCS.settings).set(withLegacySecretDeletes(payload), { merge: true }).then(() => true).catch(err => {
       console.error(err);
       setCloudStatus("تعذر حفظ الإعدادات في Firestore.");
       alert("لم يتم حفظ الإعدادات سحابيًا. تحقق من Firestore Rules.");
@@ -492,7 +635,7 @@ function getStoredExams(){
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           // توحيد المصدر فورًا حتى تقرأ الصفحة الرئيسية نفس البيانات المعدلة.
-          if (key !== STORE_KEYS.exams) saveExams(parsed, false);
+          if (key !== STORE_KEYS.exams) saveExamsLocal(parsed);
           return parsed;
         }
       }
@@ -501,8 +644,16 @@ function getStoredExams(){
 
   // أول تشغيل فقط: نستخدم البيانات التجريبية، ثم نحفظها في المفتاح الأساسي.
   const sample = Array.isArray(window.SAMPLE_EXAMS) ? window.SAMPLE_EXAMS : [];
-  if (sample.length) saveExams(sample, false);
+  if (sample.length) saveExamsLocal(sample);
   return sample;
+}
+function saveExamsLocal(rows){
+  // كتابة محلية فقط (لا تلمس السحابة أبدًا) — تُستعمل عند القراءة من نسخ قديمة.
+  const payload = JSON.stringify(Array.isArray(rows) ? rows : []);
+  try {
+    localStorage.setItem(STORE_KEYS.exams, payload);
+    localStorage.setItem(STORE_KEYS.examsMirror, payload);
+  } catch {}
 }
 function notifyDataChanged(){
   try {
@@ -963,59 +1114,10 @@ function computeCommitteeCount(exams){
   (exams || []).forEach(e => set.add(`${e.date}|${e.periodRaw}|${e.hall}`));
   return set.size;
 }
-function getAbsenceRequestsForToday(){
-  const now = new Date();
-  return supportAbsenceRequestsCache.filter(r => {
-    const d = r.createdAtMs ? new Date(r.createdAtMs) : null;
-    return d && isSameDay(d, now);
-  });
-}
-function attendanceReportDate(report){
-  if (report && report.date) return normalizeDate(report.date);
-  const ms = Number(report?.submittedAtMs || report?.examEndMs || 0);
-  if (!ms) return "";
-  const d = new Date(ms);
-  return normalizeDate(`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`);
-}
-function attendanceReportPeriodMatches(report, periodText){
-  if (!periodText) return true;
-  return periodMatchesFilter({ periodText: report?.periodText || "" }, periodText);
-}
-function getAttendanceReportTotalForExams(exams){
-  const list = Array.isArray(exams) ? exams : [];
-  if (!list.length) return 0;
-  const keys = new Set(list.map(e => sectionExamKey(e)));
-  const examDates = new Set(list.map(e => e.date));
-  const periods = new Set(list.map(e => periodKeyForExam(e)).map(normalizePeriodFilterText));
-  let total = 0;
-  (supportAttendanceReportsCache || []).forEach(report => {
-    const reportDate = attendanceReportDate(report);
-    if (reportDate && !examDates.has(reportDate)) return;
-    const periodOk = !periods.size || [...periods].some(p => attendanceReportPeriodMatches(report, p));
-    if (!periodOk) return;
-    if (Array.isArray(report.details) && report.details.length) {
-      report.details.forEach(d => {
-        const key = d.examKey || makeExamKey({
-          "التاريخ": d.examDate || reportDate,
-          "الفترة": d.periodText || report.periodText || "",
-          "القاعة": d.hall || report.hall || "",
-          "رمز المقرر": d.courseCode || "",
-          "الشعبة": d.section || ""
-        });
-        if (keys.has(key)) total += Number(d.absenceCount || 0) || 0;
-      });
-    } else if (report.hall) {
-      const hallMatch = list.some(e => clean(e.hall) === clean(report.hall) && attendanceReportPeriodMatches(report, periodKeyForExam(e)));
-      if (hallMatch) total += Number(report.totalAbsence || 0) || 0;
-    }
-  });
-  return total;
-}
 function getAbsenceTotalForExams(exams){
-  const fromReports = getAttendanceReportTotalForExams(exams);
-  if (fromReports > 0) return fromReports;
-  const keys = new Set((exams || []).map(e => sectionExamKey(e)));
-  return getAbsenceRequestsForToday().filter(r => keys.has(r.examKey)).reduce((s,r)=>s+(Number(r.absenceCount)||0),0);
+  // مصدر واحد للحقيقة: محرك الإحصائيات (stats-engine.js)
+  const E = window.UTASStats;
+  return E ? E.absenceTotalForExams(exams, supportAttendanceReportsCache, supportAbsenceRequestsCache, sectionExamKey) : 0;
 }
 
 function updateSupportCallButtonVisibility(){
@@ -1118,7 +1220,8 @@ async function submitSupportRequest(){
     displaySeenAck: false
   };
   try {
-    await supportRequestsCollection().add(req);
+    const ref = await supportRequestsCollection().add(req);
+    rememberSentRequest(ref.id, req.examEndMs);
     closeSupportRequestModal();
     showAppToast("تم إرسال طلب الاستدعاء إلى لجنة الدعم.");
   } catch (err) {
@@ -1162,25 +1265,48 @@ function initSupportRequestModal(){
   });
   document.getElementById("ackModalClose")?.addEventListener("click", () => document.getElementById("ackModal")?.classList.add("hidden"));
 }
+// الشاشة لا تقرأ قائمة الاستدعاءات (محصورة على اللجنة والمسؤولين)، بل تتابع كل مستند أرسلته بمعرّفه.
+const SENT_REQ_KEY = "finalExamTimer.sentRequests";
+function getSentRequests(){
+  try {
+    const arr = JSON.parse(localStorage.getItem(SENT_REQ_KEY) || "[]");
+    const floor = Date.now() - 60000;
+    return (Array.isArray(arr) ? arr : []).filter(x => x && x.id && Number(x.examEndMs || 0) >= floor);
+  } catch { return []; }
+}
+function rememberSentRequest(id, examEndMs){
+  if (!id) return;
+  try {
+    const arr = getSentRequests().filter(x => x.id !== id);
+    arr.push({ id, examEndMs: Number(examEndMs) || 0 });
+    localStorage.setItem(SENT_REQ_KEY, JSON.stringify(arr.slice(-100)));
+  } catch {}
+  watchHallSupportAcks();
+}
 function watchHallSupportAcks(){
-  if (hallRequestsUnsubscribe) { try { hallRequestsUnsubscribe(); } catch {} hallRequestsUnsubscribe = null; }
-  if (!currentHall || !supportRequestsCollection()) return;
-  hallRequestsUnsubscribe = supportRequestsCollection().where("hall", "==", currentHall).onSnapshot(snap => {
-    const now = Date.now();
-    snap.docChanges().forEach(change => {
-      const data = change.doc.data() || {};
-      if (data.acknowledged && !data.displaySeenAck && Number(data.examEndMs || 0) >= now - 60000) {
+  if (!supportRequestsCollection()) return;
+  const wanted = new Set(getSentRequests().map(x => x.id));
+  hallRequestWatchers.forEach((unsub, id) => { if (!wanted.has(id)) { try { unsub(); } catch {} hallRequestWatchers.delete(id); } });
+  wanted.forEach(id => {
+    if (hallRequestWatchers.has(id)) return;
+    const ref = supportRequestsCollection().doc(id);
+    const unsub = ref.onSnapshot(snap => {
+      if (!snap.exists) return;
+      const data = snap.data() || {};
+      if (data.acknowledged && !data.displaySeenAck) {
         const ackMsg = data.kind === "absence"
           ? "تم استلام الغياب من قبل اللجنة"
           : (data.kind === "earlyFinish" ? "تم علم اللجنة بانتهاء الاختبار المحدد" : "تم استلام طلبك من لجنة الدعم.");
         showAppToast(ackMsg, 3000);
-        supportRequestsCollection().doc(change.doc.id).set({ displaySeenAck: true }, { merge:true }).catch(()=>{});
+        ref.set({ displaySeenAck: true }, { merge:true }).catch(()=>{});
       }
-    });
+    }, () => {});
+    hallRequestWatchers.set(id, unsub);
   });
 }
 function stopHallSupportAcks(){
-  if (hallRequestsUnsubscribe) { try { hallRequestsUnsubscribe(); } catch {} hallRequestsUnsubscribe = null; }
+  hallRequestWatchers.forEach(unsub => { try { unsub(); } catch {} });
+  hallRequestWatchers.clear();
 }
 function supportRequestHtml(id, req){
   const label = buildSupportRequestLabel(req);
@@ -1190,12 +1316,83 @@ function supportRequestHtml(id, req){
     ${req.acknowledged ? '<span class="received-badge">تم الاستلام</span>' : `<button type="button" class="ack-btn" data-ack-id="${escapeHtml(id)}" title="استلام">✓</button>`}
   </article>`;
 }
+// ---- دخول لجنة الدعم: جلسة مجهولة تُنشأ فقط إذا طابق الرمز ما تحفظه القواعد (لا مقارنة في المتصفح)
+const SUPPORT_FAIL_KEY = "finalExamTimer.supportLoginFails";
+function supportLoginThrottle(){
+  try {
+    const st = JSON.parse(sessionStorage.getItem(SUPPORT_FAIL_KEY) || "{}");
+    if (st.until && st.until > Date.now()) return `محاولات كثيرة غير صحيحة. حاول بعد ${Math.ceil((st.until - Date.now())/1000)} ثانية.`;
+  } catch {}
+  return "";
+}
+function supportLoginFail(){
+  try {
+    const st = JSON.parse(sessionStorage.getItem(SUPPORT_FAIL_KEY) || "{}");
+    const n = (st.n || 0) + 1;
+    sessionStorage.setItem(SUPPORT_FAIL_KEY, JSON.stringify({ n, until: n >= 5 ? Date.now() + 60000 * Math.min(10, n - 4) : 0 }));
+  } catch {}
+}
+async function supportLogin(code){
+  if (!cloudAuthReady || !cloudAuth || !cloudDb) throw new Error("AUTH_UNAVAILABLE");
+  let user = cloudAuth.currentUser;
+  if (user && !user.isAnonymous) throw new Error("ALREADY_ADMIN");
+  const hash = await deriveSupportCodeHash(code);
+  supportLoginInFlight = true;
+  try {
+    if (!user) {
+      await cloudAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+      user = (await cloudAuth.signInAnonymously()).user;
+    }
+    const ref = cloudDb.collection("supportSessions").doc(user.uid);
+    try { await ref.delete(); } catch {}
+    const fs = window.firebase.firestore;
+    await ref.set({ codeHash: hash, createdAt: fs.FieldValue.serverTimestamp(), expiresAt: fs.Timestamp.fromMillis(Date.now() + SUPPORT_SESSION_MS) });
+    authStateSerial++;            // أي فحص جلسة بدأ قبل اكتمال الكتابة يُهمَل نتيجته
+    authInitialResolved = true;
+    supportAccessGranted = true;
+  } finally { supportLoginInFlight = false; }
+}
+async function supportLogout(silent){
+  supportAccessGranted = false;
+  stopSupportWakeMode();
+  detachSupportRequestsListener();
+  detachAttendanceReportsListener();
+  const u = cloudAuth && cloudAuth.currentUser;
+  if (u && u.isAnonymous) {
+    try { await cloudDb.collection("supportSessions").doc(u.uid).delete(); } catch {}
+    try { await cloudAuth.signOut(); } catch {}
+  }
+  if (!silent) location.hash = "admin";
+}
+function handleSupportListenError(err){
+  console.error(err);
+  if (err && err.code === "permission-denied" && !adminSessionActive()) {   // (جلسة المدير/النائب لا تُفصل هنا)
+    supportLogout(true).then(() => { alert("انتهت جلسة لجنة الدعم أو تغيّر رمز الدخول. أدخل الرمز من جديد."); location.hash = "admin"; });
+  }
+}
 function initSupportPage(){
-  document.getElementById("supportLoginBtn")?.addEventListener("click", () => {
-    const code = document.getElementById("supportAccessCode")?.value.trim() || "";
-    if (code !== getSupportCode()) return alert("رمز دخول لجنة الدعم غير صحيح.");
-    sessionStorage.setItem("finalExamTimer.supportLoggedIn", "true");
-    location.hash = "support";
+  document.getElementById("supportLogoutBtn")?.addEventListener("click", () => supportLogout(false));
+  document.getElementById("supportLoginBtn")?.addEventListener("click", async () => {
+    const input = document.getElementById("supportAccessCode");
+    const code = input?.value.trim() || "";
+    if (!code) return alert("أدخل رمز الدخول.");
+    const locked = supportLoginThrottle();
+    if (locked) return alert(locked);
+    const btn = document.getElementById("supportLoginBtn");
+    if (btn) btn.disabled = true;
+    try {
+      await supportLogin(code);
+      if (input) input.value = "";
+      try { sessionStorage.removeItem(SUPPORT_FAIL_KEY); } catch {}
+      if (location.hash === "#support") showAppPage(); else location.hash = "support";
+    } catch (err) {
+      const c = String((err && (err.code || err.message)) || "");
+      if (c.includes("ALREADY_ADMIN")) { location.hash = "support"; return; }
+      if (c.includes("permission-denied")) { supportLoginFail(); return alert("رمز دخول لجنة الدعم غير صحيح، أو لم يُعيَّن رمز بعد (يعيّنه المسؤول من إدارة المنصة)."); }
+      if (c.includes("operation-not-allowed") || c.includes("admin-restricted")) return alert("لم يُفعَّل تسجيل الدخول المجهول (Anonymous) في Firebase Authentication. يجب على المسؤول تفعيله مرة واحدة.");
+      if (c.includes("CRYPTO_UNAVAILABLE")) return alert("المتصفح لا يدعم التشفير المطلوب. استخدم اتصال HTTPS ومتصفحًا حديثًا.");
+      alert("تعذر تسجيل دخول لجنة الدعم. تحقق من الاتصال بالإنترنت. (" + c.slice(0, 80) + ")");
+    } finally { if (btn) btn.disabled = false; }
   });
   document.getElementById("supportNotifications")?.addEventListener("click", async e => {
     const btn = e.target.closest("[data-ack-id]"); if (!btn || !supportRequestsCollection()) return;
@@ -1409,7 +1606,7 @@ function attachAttendanceReportsListener(){
     snap.docs.forEach(doc => rows.push({ id: doc.id, ...(doc.data() || {}) }));
     supportAttendanceReportsCache = rows;
     updateSupportStats();
-  }, err => console.error(err));
+  }, handleSupportListenError);
 }
 function detachAttendanceReportsListener(){
   if (attendanceReportsUnsubscribe) { try { attendanceReportsUnsubscribe(); } catch {} attendanceReportsUnsubscribe = null; }
@@ -1435,7 +1632,7 @@ function attachSupportRequestsListener(){
       if (!supportKnownRequestIds.has(r.id) && !r.acknowledged && location.hash === "#support") playBeep(2);
     });
     supportKnownRequestIds = currentIds;
-  }, err => console.error(err));
+  }, handleSupportListenError);
 }
 function detachSupportRequestsListener(){
   if (supportRequestsUnsubscribe) { try { supportRequestsUnsubscribe(); } catch {} supportRequestsUnsubscribe = null; }
@@ -1485,7 +1682,7 @@ async function submitAttendanceReport(){
     if (validationError) return;
     const examKey = tr.dataset.examKey;
     const e = activePeriodExams.find(x => sectionExamKey(x) === examKey);
-    const n = Number(tr.querySelector('[data-absence-input]')?.value || 0) || 0;
+    const n = Math.max(0, Math.floor(Number(tr.querySelector('[data-absence-input]')?.value || 0) || 0));
     if (e) absenceValues.set(examKey, n);
     if (e && n > Number(e.students || 0)) {
       validationError = `لا يمكن أن يتجاوز عدد الغياب عدد الطلبة المسجلين بالشعبة (${toArabicDigits(e.students)} طالبًا).`;
@@ -1524,6 +1721,7 @@ async function submitAttendanceReport(){
     for (const req of batch) {
       const docId = `absence_${safeDocId(key)}_${safeDocId(req.examKey)}`;
       await supportRequestsCollection().doc(docId).set(req, { merge:false });
+      rememberSentRequest(docId, req.examEndMs);
     }
     if (key) {
       localStorage.setItem(key, "1");
@@ -1620,6 +1818,7 @@ async function submitEarlyFinish(){
       periodText: `${currentPeriod.startText} - ${currentPeriod.endText}`,
       status:"pending", acknowledged:false, acknowledgedAtMs:0, displaySeenAck:false
     }, { merge:false });
+    rememberSentRequest(docId, currentPeriod.end.getTime());
   } catch(err){ console.error(err); }
   closeEarlyFinishModal();
   showAppToast("تم إنهاء الاختبار المحدد بنجاح", 3000);
@@ -1746,7 +1945,7 @@ function handleForcedHallRelease(reason=""){
   endHandled = false;
   halfHandled = false;
   startHandled = false;
-  fifteenHandled = false;
+  fifteenMinuteHandled = false;
   try { localStorage.removeItem(STORE_KEYS.lastHall); } catch {}
   try { const select = document.getElementById("hallSelect"); if (select) select.value = ""; } catch {}
   showAutoHomeState("تم تحرير هذه القاعة من قبل المسؤول.", 5);
@@ -1819,7 +2018,7 @@ async function acquireHallLock(hall, period){
       const released = !!data.forceClose;
       if (!stale && !sameSession && !released) return { ok:false, data };
     }
-    await ref.set({ hall, periodText: hallLockLabel(period), sessionId: currentSessionId, openedAtMs: now, updatedAtMs: now, forceClose:false, userAgent: navigator.userAgent || "" });
+    await ref.set({ hall, periodText: hallLockLabel(period), sessionId: currentSessionId, openedAtMs: now, updatedAtMs: now, forceClose:false, userAgent: String(navigator.userAgent || "").slice(0, 300) });
     currentHallLockId = id;
     currentHallLockKey = `${hall}|${hallLockLabel(period)}`;
     currentHallLockOpenedAt = now;
@@ -1877,7 +2076,7 @@ function renderHallLocksList(docs){
       const data = snap.exists ? (snap.data() || {}) : {};
       const hall = data.hall || btn.dataset.releaseHall || hallFromLockDoc({ id: btn.dataset.releaseLock });
       const stamp = Date.now();
-      await ref.set({ hall, forceClose:true, releasedAtMs:stamp, releasedBy:adminUserEmail || PRIMARY_ADMIN_EMAIL }, { merge:true });
+      await ref.set({ hall, forceClose:true, releasedAtMs:stamp, releasedBy:adminUserEmail || "" }, { merge:true });
       await saveCloudSettings({
         lastForceClosedLockId: btn.dataset.releaseLock,
         lastForceClosedHall: hall || "",
@@ -1890,18 +2089,23 @@ function renderHallLocksList(docs){
     catch (err) { console.error(err); alert("تعذر تحرير القاعة."); }
   }));
 }
-function initHallLockAdmin(){
+function startHallLocksListener(){
   const box = document.getElementById("hallLocksList");
-  if (!box || !hallLocksCollection()) return;
-  if (hallLocksUnsubscribe) { try { hallLocksUnsubscribe(); } catch {} hallLocksUnsubscribe = null; }
+  if (!box || !hallLocksCollection() || !adminSessionActive() || hallLocksUnsubscribe) return;
   hallLocksUnsubscribe = hallLocksCollection().onSnapshot(snap => renderHallLocksList(snap.docs), err => { console.error(err); box.innerHTML = '<p class="soft-note">تعذر تحميل القاعات المفتوحة.</p>'; });
+}
+function stopHallLocksListener(){
+  if (hallLocksUnsubscribe) { try { hallLocksUnsubscribe(); } catch {} hallLocksUnsubscribe = null; }
+}
+function initHallLockAdmin(){
+  if (!hallLocksCollection()) return;
   document.getElementById("releaseAllHallLocksBtn")?.addEventListener("click", async () => {
     const ok = await showConfirmModal("هل تريد تحرير جميع القاعات المفتوحة؟", "تحرير جميع القاعات");
     if (!ok || !hallLocksCollection()) return;
     try {
       const snap = await hallLocksCollection().get();
       const stamp = Date.now();
-      await Promise.all(snap.docs.map(d=>d.ref.set({ forceClose:true, releasedAtMs:stamp, releasedBy:adminUserEmail || PRIMARY_ADMIN_EMAIL }, { merge:true })));
+      await Promise.all(snap.docs.map(d=>d.ref.set({ forceClose:true, releasedAtMs:stamp, releasedBy:adminUserEmail || "" }, { merge:true })));
       await saveCloudSettings({ lastForceCloseAllAtMs: stamp, forceReleaseSerial: `all_${stamp}` });
       setTimeout(async () => {
         try {
@@ -1989,7 +2193,7 @@ async function renderHall(hall){
   updateSupportCallButtonVisibility();
   watchHallSupportAcks();
 }
-function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+function escapeHtml(s){ return String(s ?? "").replace(/[&<>"'`]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;","`":"&#96;"}[c])); }
 
 function showConfirmModal(message, title="تأكيد", options={}){
   const modal = document.getElementById("confirmModal");
@@ -2010,7 +2214,7 @@ function showConfirmModal(message, title="تأكيد", options={}){
   return new Promise(resolve => {
     modalResolve = resolve;
     let autoTimer = null;
-    const cleanup = (answer) => {
+    let cleanup = (answer) => {
       if (autoTimer) clearTimeout(autoTimer);
       yesBtn.removeEventListener("click", onYes);
       noBtn.removeEventListener("click", onNo);
@@ -2022,7 +2226,20 @@ function showConfirmModal(message, title="تأكيد", options={}){
     const onNo = () => cleanup(false);
     yesBtn.addEventListener("click", onYes);
     noBtn.addEventListener("click", onNo);
-    if (options.autoYesAfterMs) autoTimer = setTimeout(() => cleanup(true), options.autoYesAfterMs);
+    const autoMs = options.autoAfterMs || options.autoYesAfterMs || 0;
+    const autoAnswer = options.autoAnswer === undefined ? true : !!options.autoAnswer;
+    if (autoMs) {
+      const startedAt = Date.now();
+      let tick = null;
+      if (typeof options.countdownText === "function") {
+        const paint = () => { msgEl.textContent = options.countdownText(Math.max(0, Math.ceil((autoMs - (Date.now() - startedAt)) / 1000))); };
+        paint();
+        tick = setInterval(paint, 1000);
+      }
+      autoTimer = setTimeout(() => { if (tick) clearInterval(tick); cleanup(autoAnswer); }, autoMs);
+      const origCleanup = cleanup;
+      cleanup = (answer) => { if (tick) clearInterval(tick); origCleanup(answer); };
+    }
   });
 }
 
@@ -2049,19 +2266,18 @@ async function handleHomeRequest(event){
 }
 
 function adminLogout(){
-  sessionStorage.removeItem("finalExamTimer.adminLoggedIn");
   adminAuthorized = false;
-  if (adminsUnsubscribe) { try { adminsUnsubscribe(); } catch {} adminsUnsubscribe = null; }
-  if (cloudAuth && cloudAuth.currentUser) { cloudAuth.signOut().catch(()=>{}); }
-  if (cloudAuthReady && cloudAuth && cloudAuth.currentUser) { cloudAuth.signOut().catch(()=>{}); }
-  const login = document.getElementById("loginPanel");
-  const settings = document.getElementById("settingsPanel");
-  if (login) login.classList.remove("hidden");
-  if (settings) settings.classList.add("hidden");
-  setAdminSupportButtonVisible(false);
-  const pw = document.getElementById("passwordInput");
-  if (pw) pw.value = "";
+  adminRole = "";
+  adminName = "";
+  if (staffUnsubscribe) { try { staffUnsubscribe(); } catch {} staffUnsubscribe = null; }
+  if (notesUnsubscribe) { try { notesUnsubscribe(); } catch {} notesUnsubscribe = null; }
+  committeeNotesCache = [];
+  stopHallLocksListener();
+  const u = cloudAuth && cloudAuth.currentUser;
+  if (u && !u.isAnonymous) cloudAuth.signOut().catch(()=>{});   // لا نُنهي جلسة لجنة الدعم المجهولة هنا
   clearAdminInactivityTimers();
+  applyAdminPanelVisibility();
+  if (window.UTASStatsUI) window.UTASStatsUI.onLogout();
 }
 function clearAdminInactivityTimers(){
   if (adminInactivityTimer) clearTimeout(adminInactivityTimer);
@@ -2069,24 +2285,91 @@ function clearAdminInactivityTimers(){
   adminInactivityTimer = null;
   adminWarningTimer = null;
 }
+// مهلة الخمول: 15 دقيقة بلا أي نشاط (حركة/نقر/كتابة/تمرير)، ثم تنبيه ظاهر لمدة دقيقة قبل الخروج.
+const ADMIN_IDLE_MS = 15 * 60 * 1000;
+const ADMIN_IDLE_WARN_MS = 60 * 1000;
+let adminIdleWarningOpen = false;
 function resetAdminInactivity(){
-  if (location.hash !== "#admin" || sessionStorage.getItem("finalExamTimer.adminLoggedIn") !== "true") return;
+  if (location.hash !== "#admin" || !staffSessionActive()) return;
+  if (adminIdleWarningOpen) return;   // أثناء التنبيه: لا يُلغيه إلا ضغط "البقاء متصلًا"
   clearAdminInactivityTimers();
-  adminInactivityTimer = setTimeout(showAdminInactivityWarning, 120000);
+  adminInactivityTimer = setTimeout(showAdminInactivityWarning, ADMIN_IDLE_MS);
 }
 async function showAdminInactivityWarning(){
-  if (location.hash !== "#admin" || sessionStorage.getItem("finalExamTimer.adminLoggedIn") !== "true") return;
-  const logout = await showConfirmModal("سيتم تسجيل الخروج بسبب الخمول. هل تريد تسجيل الخروج؟", "تنبيه الخصوصية", { yesText:"نعم", noText:"لا", autoYesAfterMs:20000 });
-  if (logout) adminLogout();
-  else resetAdminInactivity();
+  if (location.hash !== "#admin" || !staffSessionActive()) return;
+  adminIdleWarningOpen = true;
+  let stay = false;
+  try {
+    stay = await showConfirmModal("", "تنبيه الخصوصية", {
+      yesText: "البقاء متصلًا", noText: "تسجيل الخروج",
+      autoAfterMs: ADMIN_IDLE_WARN_MS, autoAnswer: false,
+      countdownText: sec => `لم يُسجَّل أي نشاط منذ فترة. سيتم تسجيل خروجك تلقائيًا بعد ${sec} ثانية حفاظًا على خصوصية البيانات. هل تريد البقاء متصلًا؟`
+    });
+  } finally { adminIdleWarningOpen = false; }
+  if (stay) resetAdminInactivity();
+  else adminLogout();
 }
 function attachAdminActivityWatchers(){
-  ["mousemove","mousedown","keydown","touchstart","click","input","change"].forEach(ev => {
-    document.addEventListener(ev, (e) => {
+  // مرحلة الالتقاط (capture) لأن أحداث scroll لا تفور، ولتشمل العناصر الداخلية القابلة للتمرير.
+  ["mousemove","mousedown","pointerdown","pointermove","keydown","touchstart","touchmove","click","input","change","scroll","wheel"].forEach(ev => {
+    document.addEventListener(ev, () => {
       const adminPage = document.getElementById("adminPage");
       if (adminPage && !adminPage.classList.contains("hidden")) resetAdminInactivity();
-    }, { passive:true });
+    }, { passive:true, capture:true });
   });
+}
+// لوحة الإعدادات تظهر فقط عند وجود جلسة عضو حقيقية وموثّقة (وليس بناءً على علامة في sessionStorage).
+// ما يظهر منها يتبع الدور (data-roles)، والمنع الفعلي تفرضه قواعد Firestore.
+function applyRoleVisibility(){
+  document.querySelectorAll("[data-roles]").forEach(el => {
+    const allowed = String(el.dataset.roles || "").split(",").map(x => x.trim());
+    el.classList.toggle("hidden", !allowed.includes(adminRole));
+  });
+}
+function paintAdminIdentity(){
+  const box = document.getElementById("adminIdentity");
+  const out = document.getElementById("adminLogoutBtn");
+  const on = staffSessionActive();
+  if (box) box.textContent = on ? `${adminName} — ${ROLE_LABELS[adminRole] || ""}` : "";
+  if (out) out.classList.toggle("hidden", !on);
+}
+function defaultSectionForRole(){
+  if (adminRole === "member") return "committee-notes";
+  if (adminRole === "chair" || adminRole === "dean") return "statistics";
+  return "exam-file";
+}
+function applyAdminPanelVisibility(){
+  const login = document.getElementById("loginPanel");
+  const settings = document.getElementById("settingsPanel");
+  if (staffSessionActive()) {
+    login?.classList.add("hidden");
+    settings?.classList.remove("hidden");
+    applyRoleVisibility();
+    paintAdminIdentity();
+    const manager = adminSessionActive();
+    setAdminSupportButtonVisible(manager);
+    if (manager) {
+      fillReportSettingInputs();
+      startHallLocksListener();
+      loadStaffList();
+      purgeLegacySecretsIfNeeded();
+      populateEditDates();
+    }
+    if (sessionCanWriteNotes()) { startNotesListener(); initNoteForm(); }
+    if (sessionCanViewStats() && window.UTASStatsUI) window.UTASStatsUI.onAdminReady();
+    if (showSettingsSectionFn) showSettingsSectionFn(localStorage.getItem("finalExamTimer.settings.activeSection") || defaultSectionForRole());
+    resetAdminInactivity();
+  } else {
+    login?.classList.remove("hidden");
+    settings?.classList.add("hidden");
+    setAdminSupportButtonVisible(false);
+    paintAdminIdentity();
+  }
+}
+function syncAuthDependentUi(){
+  if (location.hash === "#admin") applyAdminPanelVisibility();
+  else if (location.hash === "#support") showAppPage();
+  else if (staffSessionActive()) adminLogout();   // جلسة عضو استُعيدت خارج صفحة الإعدادات (جهاز عرض) → إنهاؤها
 }
 
 function startTimer(){
@@ -2279,7 +2562,6 @@ function initTermSettings(){
   const timerPositionBottom = document.getElementById("timerPositionBottom");
   const saveTimerPositionBtn = document.getElementById("saveTimerPositionBtn");
   const saveAbsenceSettingsBtn = document.getElementById("saveAbsenceSettingsBtn");
-  const supportCurrentCodeInput = document.getElementById("supportCurrentCodeInput");
   const supportNewCodeInput = document.getElementById("supportNewCodeInput");
   const supportConfirmCodeInput = document.getElementById("supportConfirmCodeInput");
   const saveSupportCodeBtn = document.getElementById("saveSupportCodeBtn");
@@ -2298,7 +2580,7 @@ function initTermSettings(){
   if (beepHalfEnabledInput) beepHalfEnabledInput.checked = isBeepEnabled("half");
   if (beepFifteenEnabledInput) beepFifteenEnabledInput.checked = isBeepEnabled("fifteen");
   if (beepEndEnabledInput) beepEndEnabledInput.checked = isBeepEnabled("end");
-  [supportCurrentCodeInput, supportNewCodeInput, supportConfirmCodeInput].forEach(el => { if (el) el.value = ""; });
+  [supportNewCodeInput, supportConfirmCodeInput].forEach(el => { if (el) el.value = ""; });
   applyTimerPositionSetting();
 
   saveBtn.addEventListener("click", () => {
@@ -2317,7 +2599,8 @@ function initTermSettings(){
   document.getElementById("clearExamDataBtn")?.addEventListener("click", async () => {
     if (!requireCloudForSharedSave()) return;
     if (!confirm("سيتم تفريغ قاعدة بيانات الامتحانات الحالية بالكامل. هل أنت متأكد؟")) return;
-    if (!confirm("تأكيد نهائي: لا يمكن التراجع عن تفريغ قاعدة البيانات إلا بإعادة رفع ملف الامتحانات.")) return;
+    const typed = prompt("تأكيد نهائي: لا يمكن التراجع إلا بإعادة رفع ملف الامتحانات.\nاكتب كلمة «تفريغ» للمتابعة:");
+    if (typed === null || typed.trim() !== "تفريغ") { alert("لم يتم التفريغ."); return; }
     const stamp = Date.now();
     clearLocalExamRelatedStorage();
     localStorage.setItem(STORE_KEYS.exams, JSON.stringify([]));
@@ -2326,22 +2609,22 @@ function initTermSettings(){
     localStorage.setItem("examTimerData.updatedAt", String(stamp));
     try {
       if (cloudReady && firestoreDoc(FIRESTORE_DOCS.exams)) {
-        await firestoreDoc(FIRESTORE_DOCS.exams).set({ rows: [], rowsJson: "[]", updatedAt: stamp, fileName: "", clearedAt: stamp }, { merge: false });
+        await firestoreDoc(FIRESTORE_DOCS.exams).set({ rowsJson: "[]", rowCount: 0, updatedAt: stamp, fileName: "", clearedAt: stamp }, { merge: false });
+        lastKnownExamsUpdatedAt = stamp;
       }
       if (cloudReady && firestoreDoc(FIRESTORE_DOCS.settings)) {
         const del = window.firebase && window.firebase.firestore ? window.firebase.firestore.FieldValue.delete() : null;
-        await firestoreDoc(FIRESTORE_DOCS.settings).set(del ? { updatedAt: stamp, fileName: "", rows: del, rowsJson: del, examsData: del, examsJson: del } : { updatedAt: stamp, fileName: "" }, { merge: true });
+        await firestoreDoc(FIRESTORE_DOCS.settings).set(withLegacySecretDeletes(del ? { updatedAt: stamp, fileName: "", rows: del, rowsJson: del, examsData: del, examsJson: del } : { updatedAt: stamp, fileName: "" }), { merge: true });
       }
       if (cloudReady) {
         await Promise.all([
           deleteCollectionDocs(supportRequestsCollection()),
           deleteCollectionDocs(attendanceReportsCollection()),
-          deleteCollectionDocs(hallLocksCollection()),
-          deleteCollectionDocs(operationLogsCollection())
+          deleteCollectionDocs(hallLocksCollection())
+          // سجل العمليات (operationLogs) لا يُحذف أبدًا: هو أثر التدقيق الوحيد غير القابل للتعديل.
         ]);
       }
     } catch (err) { console.error(err); alert("تم التفريغ محليًا، لكن تعذر تفريغ بعض بيانات Firestore. تحقق من القواعد."); }
-    try { localStorage.removeItem(STORE_KEYS.operationLog); } catch {}
     supportAbsenceRequestsCache = [];
     supportRequestsCache = [];
     suppressCloudSave = true;
@@ -2351,7 +2634,7 @@ function initTermSettings(){
     populateSettingsFilterOptions();
     populateEditDates();
     updateStats("تم تفريغ بيانات الامتحانات الحالية.");
-    logAdminOperation("تفريغ بيانات الامتحانات الحالية", "تم حذف الامتحانات والإشعارات والقاعات المفتوحة والبيانات المرتبطة");
+    logAdminOperation("تفريغ بيانات الامتحانات الحالية", "تم حذف الامتحانات والإشعارات وتقارير الغياب والقاعات المفتوحة (سجل العمليات محفوظ)");
     alert("تم تفريغ بيانات الامتحانات الحالية وكل البيانات المرتبطة بها بنجاح.");
   });
 
@@ -2399,20 +2682,25 @@ function initTermSettings(){
     alert("تم حفظ إعدادات الغياب.");
   });
 
-  saveSupportCodeBtn?.addEventListener("click", () => {
-    const currentSupportCode = supportCurrentCodeInput ? supportCurrentCodeInput.value.trim() : "";
+  saveSupportCodeBtn?.addEventListener("click", async () => {
     const newSupportCode = supportNewCodeInput ? supportNewCodeInput.value.trim() : "";
     const confirmSupportCode = supportConfirmCodeInput ? supportConfirmCodeInput.value.trim() : "";
     if (!requireCloudForSharedSave()) return;
-    if (currentSupportCode !== getSupportCode()) return alert("رمز دخول لجنة الدعم الحالي غير صحيح.");
-    if (!newSupportCode || newSupportCode.length < 3) return alert("يرجى إدخال رمز جديد من 3 خانات على الأقل.");
+    if (newSupportCode.length < 8) return alert("رمز لجنة الدعم يجب ألا يقل عن 8 خانات (الرموز القصيرة يمكن تخمينها بسهولة).");
+    if (new Set(newSupportCode.split("")).size < 5) return alert("الرمز ضعيف: استخدم 5 محارف مختلفة على الأقل.");
+    if (/^(?:0123|1234|2345|3456|4567|5678|6789|abcd|qwer)/i.test(newSupportCode) || /^(.)\1+$/.test(newSupportCode)) return alert("الرمز ضعيف (تسلسل أو تكرار). اختر رمزًا أقوى.");
     if (newSupportCode !== confirmSupportCode) return alert("الرمز الجديد وتأكيده غير متطابقين.");
-    localStorage.setItem(STORE_KEYS.supportCode, newSupportCode);
-    saveCloudSettings({ supportCode: newSupportCode });
-    [supportCurrentCodeInput, supportNewCodeInput, supportConfirmCodeInput].forEach(el => { if (el) el.value = ""; });
-  applyTimerPositionSetting();
-    logAdminOperation("تغيير رمز لجنة الدعم");
-    alert("تم تغيير رمز دخول لجنة الدعم بنجاح.");
+    try {
+      const codeHash = await deriveSupportCodeHash(newSupportCode);
+      await firestoreDoc(["private", "supportAccess"]).set({ codeHash, updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(), updatedBy: adminUserEmail });
+    } catch (err) {
+      console.error(err);
+      return alert("تعذر حفظ الرمز. تأكد من نشر قواعد Firestore المحدّثة (firestore.rules) ومن اتصالك.");
+    }
+    [supportNewCodeInput, supportConfirmCodeInput].forEach(el => { if (el) el.value = ""; });
+    logAdminOperation("تغيير رمز لجنة الدعم", "تم الحفظ كبصمة مشتقة؛ أُلغيت جميع جلسات الدعم السابقة");
+    const st = document.getElementById("reportStatus"); if (st) st.textContent = "تم تغيير رمز لجنة الدعم. أُلغيت الجلسات السابقة ويجب على اللجنة إدخال الرمز الجديد.";
+    alert("تم تغيير رمز دخول لجنة الدعم بنجاح. أُلغيت جميع الجلسات السابقة.");
   });
 }
 
@@ -2421,115 +2709,32 @@ function initTermSettings(){
 function getAllNormalizedExams(){
   return getStoredExams().map(normalizeExam).filter(e => e.hall && e.date && e.period);
 }
-function getExamWeekOptions(){
-  const exams = getAllNormalizedExams().sort((a,b)=>getExamStart(a)-getExamStart(b));
-  if (!exams.length) return [];
-  const first = getExamStart(exams[0]);
-  const start = new Date(first);
-  const day = start.getDay(); // 0 Sun, 6 Sat
-  const offsetToSat = day === 6 ? 0 : (day + 1);
-  start.setDate(start.getDate() - offsetToSat);
-  start.setHours(0,0,0,0);
-  const last = getExamStart(exams[exams.length-1]);
-  const weeks = [];
-  let cursor = new Date(start);
-  let idx = 1;
-  while (cursor <= last) {
-    const end = new Date(cursor);
-    end.setDate(cursor.getDate()+6);
-    end.setHours(23,59,59,999);
-    weeks.push({ value:String(idx), label:`الأسبوع ${toArabicDigits(idx)} (${formatShortDateTime(cursor).date} - ${formatShortDateTime(end).date})`, start:new Date(cursor), end });
-    cursor.setDate(cursor.getDate()+7);
-    idx++;
-  }
-  return weeks;
-}
-function fillSelectOptions(select, items, allLabel){
-  if (!select) return;
-  const current = select.value;
-  select.innerHTML = (allLabel ? `<option value="">${allLabel}</option>` : "") + items.map(i => `<option value="${escapeHtml(i.value)}">${escapeHtml(i.label)}</option>`).join("");
-  if ([...select.options].some(o => o.value === current)) select.value = current;
-}
-function populateSettingsFilterOptions(){
-  const exams = getAllNormalizedExams();
-  const dates = unique(exams.map(e=>e.date)).sort().map(d => ({ value:d, label:toArabicDigits(d) }));
-  const periods = unique(exams.map(e=>periodKeyForExam(e))).sort().map(p => ({ value:normalizePeriodFilterText(p), label:toArabicDigits(p) }));
-  const weeks = getExamWeekOptions();
-  ["adminStatsDaySelect","absenceStatsDaySelect"].forEach(id => fillSelectOptions(document.getElementById(id), dates, "اختر اليوم"));
-  ["adminStatsPeriodSelect","absenceStatsPeriodSelect"].forEach(id => fillSelectOptions(document.getElementById(id), periods, "كل الفترات"));
-  ["adminStatsWeekSelect","absenceStatsWeekSelect"].forEach(id => fillSelectOptions(document.getElementById(id), weeks, "اختر الأسبوع"));
-}
-function filterRequestsByAdminScope(reqs, scopePrefix){
-  const scope = document.getElementById(scopePrefix+'ScopeSelect')?.value || 'all';
-  const day = document.getElementById(scopePrefix+'DaySelect')?.value || "";
-  const week = document.getElementById(scopePrefix+'WeekSelect')?.value || "";
-  const period = document.getElementById(scopePrefix+'PeriodSelect')?.value || "";
-  const weeks = getExamWeekOptions();
-  return (reqs || []).filter(r => {
-    const dateSource = r.examDate ? combineDateTime(r.examDate, 0) : new Date(Number(r.createdAtMs || r.examEndMs || Date.now()));
-    if (scope === "day" && day && normalizeDate(`${dateSource.getFullYear()}-${pad(dateSource.getMonth()+1)}-${pad(dateSource.getDate())}`) !== day) return false;
-    if (scope === "week" && week) {
-      const w = weeks.find(x => x.value === week);
-      if (w && !(dateSource >= w.start && dateSource <= w.end)) return false;
-    }
-    if (period && !periodMatchesFilter(r, period)) return false;
-    return true;
-  });
-}
-function filterExamsByAdminScope(exams, scopePrefix){
-  const scope = document.getElementById(scopePrefix+'ScopeSelect')?.value || 'all';
-  const day = document.getElementById(scopePrefix+'DaySelect')?.value || "";
-  const week = document.getElementById(scopePrefix+'WeekSelect')?.value || "";
-  const period = document.getElementById(scopePrefix+'PeriodSelect')?.value || "";
-  const weeks = getExamWeekOptions();
-  return (exams || []).filter(e => {
-    const dateSource = combineDateTime(e.date, e.period.startMinutes);
-    if (scope === "day" && day && e.date !== day) return false;
-    if (scope === "week" && week) {
-      const w = weeks.find(x => x.value === week);
-      if (w && !(dateSource >= w.start && dateSource <= w.end)) return false;
-    }
-    if (period && normalizePeriodFilterText(periodKeyForExam(e)) !== normalizePeriodFilterText(period)) return false;
-    return true;
-  });
-}
+function populateSettingsFilterOptions(){ /* انتقلت عوامل التصفية إلى وحدة الإحصائيات (stats-ui.js) */ }
 
-async function getAllAbsenceRequestsForAdmin(){
-  if (supportRequestsCollection()) {
-    try {
-      const snap = await supportRequestsCollection().where("kind","==","absence").get();
-      const rows = [];
-      snap.forEach(doc => rows.push({ id:doc.id, ...(doc.data() || {}) }));
-      supportAbsenceRequestsCache = rows;
-      return rows;
-    } catch (err) {
-      console.warn("Could not load absence requests", err);
-    }
-  }
-  return supportAbsenceRequestsCache || [];
-}
-
+let showSettingsSectionFn = null;
 function initSettingsSidebar(){
   const buttons = [...document.querySelectorAll('[data-settings-section-target]')];
   const sections = [...document.querySelectorAll('[data-settings-section]')];
   if (!buttons.length || !sections.length) return;
   populateSettingsFilterOptions();
+  function roleAllows(name){
+    if (!adminRole) return true;   // قبل الدخول اللوحة مخفية أصلًا
+    const b = buttons.find(x => x.dataset.settingsSectionTarget === name);
+    return !!b && String(b.dataset.roles || "").split(",").map(x => x.trim()).includes(adminRole);
+  }
   function showSection(name){
-    if (!sections.some(s => s.dataset.settingsSection === name)) name = 'exam-file';
+    if (!sections.some(s => s.dataset.settingsSection === name) || !roleAllows(name)) name = defaultSectionForRole();
     buttons.forEach(b => b.classList.toggle('active', b.dataset.settingsSectionTarget === name));
     sections.forEach(s => s.classList.toggle('active', s.dataset.settingsSection === name));
     localStorage.setItem('finalExamTimer.settings.activeSection', name);
-    if (name === 'attendance') { populateSettingsFilterOptions(); updateAbsenceStatsScopeControls(); resetAbsenceStatsView(); }
-    if (name === 'statistics') { populateSettingsFilterOptions(); updateStats(); updateStatsScopeControls(); }
+    if (name === 'statistics' && window.UTASStatsUI) window.UTASStatsUI.onShow();
     if (name === 'archive-log') renderOperationLog();
+    if (name === 'committee-notes') renderNotesUi();
   }
+  showSettingsSectionFn = showSection;
   buttons.forEach(btn => btn.addEventListener('click', () => showSection(btn.dataset.settingsSectionTarget)));
   const storedSettingsSection = localStorage.getItem('finalExamTimer.settings.activeSection');
   showSection(storedSettingsSection || buttons.find(b=>b.classList.contains('active'))?.dataset.settingsSectionTarget || 'exam-file');
-  ['absenceStatsScopeSelect','absenceStatsDaySelect','absenceStatsWeekSelect','absenceStatsPeriodSelect'].forEach(id => document.getElementById(id)?.addEventListener('change', () => { resetAbsenceStatsView(); }));
-  ['adminStatsScopeSelect','adminStatsDaySelect','adminStatsWeekSelect','adminStatsPeriodSelect'].forEach(id => document.getElementById(id)?.addEventListener('change', () => { window.__adminStatsRequested = false; updateStatsScopeControls(); updateStats(); }));
-  document.getElementById('showAbsenceStatsBtn')?.addEventListener('click', () => { window.__absenceStatsRequested = true; updateAdminAbsenceStats(); });
-  document.getElementById('showAdminStatsBtn')?.addEventListener('click', () => { window.__adminStatsRequested = true; updateStatsScopeControls(); updateStats(); });
   document.getElementById("studentCountsPdfFile")?.addEventListener("change", prepareStudentCountsFile);
   document.getElementById("analyzeStudentCountsBtn")?.addEventListener("click", analyzeStudentCountsFile);
   document.getElementById("applySelectedStudentCountsBtn")?.addEventListener("click", applySelectedStudentCountUpdates);
@@ -2542,90 +2747,6 @@ function initSettingsSidebar(){
   document.getElementById("clearAllStudentDiffsBtn")?.addEventListener("click", () => document.querySelectorAll('[data-student-diff-index]:not(:disabled)').forEach(el => el.checked = false));
   renderOperationLog();
 
-}
-
-function updateAbsenceStatsScopeControls(){
-  const scope = document.getElementById('absenceStatsScopeSelect')?.value || 'all';
-  document.getElementById('absenceStatsDayWrap')?.classList.toggle('hidden', scope !== 'day');
-  document.getElementById('absenceStatsWeekWrap')?.classList.toggle('hidden', scope !== 'week');
-  document.getElementById('absenceStatsPeriodWrap')?.classList.remove('hidden');
-}
-function resetAbsenceStatsView(){
-  window.__absenceStatsRequested = false;
-  updateAbsenceStatsScopeControls();
-  const summary = document.getElementById('absenceStatsSummary');
-  const details = document.getElementById('absenceStatsDetails');
-  if (summary) summary.innerHTML = '';
-  if (details) details.innerHTML = '<div class="placeholder-panel">اختر نطاق الإحصائية والبيانات المطلوبة ثم اضغط عرض الإحصائية.</div>';
-}
-function updateStatsScopeControls(){
-  const scope = document.getElementById('adminStatsScopeSelect')?.value || '';
-  document.getElementById('adminStatsDayWrap')?.classList.toggle('hidden', scope !== 'day');
-  document.getElementById('adminStatsWeekWrap')?.classList.toggle('hidden', scope !== 'week');
-  document.getElementById('adminStatsPeriodWrap')?.classList.remove('hidden');
-}
-
-async function updateAdminAbsenceStats(){
-  updateAbsenceStatsScopeControls();
-  if (!window.__absenceStatsRequested) return;
-  const scope = document.getElementById('absenceStatsScopeSelect')?.value || 'all';
-  const dayVal = document.getElementById('absenceStatsDaySelect')?.value || '';
-  const weekVal = document.getElementById('absenceStatsWeekSelect')?.value || '';
-  const detailsBox = document.getElementById('absenceStatsDetails');
-  const summaryBox = document.getElementById('absenceStatsSummary');
-  if ((scope === 'day' && !dayVal) || (scope === 'week' && !weekVal)) {
-    if (summaryBox) summaryBox.innerHTML = '';
-    if (detailsBox) detailsBox.innerHTML = '<div class="placeholder-panel">يرجى اختيار البيانات المطلوبة لعرض الإحصائية.</div>';
-    return;
-  }
-
-  populateSettingsFilterOptions();
-  const allReqs = await getAllAbsenceRequestsForAdmin();
-  const reqs = filterRequestsByAdminScope((allReqs || []).filter(r => r.kind === 'absence'), 'absenceStats')
-    .filter(r => Number(r.absenceCount || 0) > 0);
-  const scopedExams = filterExamsByAdminScope(getAllNormalizedExams(), 'absenceStats');
-  const totalAbs = reqs.reduce((s,r)=>s+(Number(r.absenceCount)||0),0);
-  const totalStudents = sumStudents(scopedExams);
-  const rate = totalStudents ? ((totalAbs/totalStudents)*100).toFixed(2) : '0.00';
-
-  if (summaryBox) {
-    summaryBox.innerHTML = `<div><strong>${toArabicDigits(totalAbs)}</strong><span>إجمالي الغياب</span></div><div><strong>${toArabicDigits(totalStudents)}</strong><span>إجمالي الطلبة</span></div><div><strong>${toArabicDigits(rate)}%</strong><span>نسبة الغياب</span></div>`;
-  }
-
-  if (detailsBox) {
-    const rows = reqs.map(r => {
-      const ex = findExamForAbsenceRequest(r);
-      const registeredAt = r.createdAtMs ? new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", {dateStyle:"short", timeStyle:"short"}).format(new Date(r.createdAtMs)) : "";
-      const examDate = r.examDate || (ex && ex.date) || "";
-      const periodText = r.periodText || (ex && periodKeyForExam(ex)) || "";
-      const hall = r.hall || (ex && ex.hall) || "";
-      const courseName = r.courseName || (ex && ex.courseName) || "";
-      const courseCode = r.courseCode || (ex && ex.courseCode) || "";
-      const section = r.sectionLabel || getSectionTypeLabel(r.section || (ex && ex.section) || "");
-      return `<tr><td>${escapeHtml(courseName)}</td><td>${escapeHtml(courseCode)}</td><td>${escapeHtml(section)}</td><td>${escapeHtml(toArabicDigits(examDate))}</td><td>${escapeHtml(toArabicDigits(periodText))}</td><td>${escapeHtml(hall)}</td><td>${toArabicDigits(Number(r.absenceCount)||0)}</td><td>${escapeHtml(toArabicDigits(registeredAt))}</td></tr>`;
-    }).join('');
-    detailsBox.innerHTML = `<table class="support-hall-table absence-report-table"><thead><tr><th>اسم المقرر</th><th>الكود</th><th>الشعبة</th><th>تاريخ الامتحان</th><th>الفترة الامتحانية</th><th>القاعة</th><th>عدد الغياب</th><th>توقيت التسجيل</th></tr></thead><tbody>${rows || '<tr><td colspan="8">لا توجد بيانات غياب ضمن النطاق المحدد</td></tr>'}</tbody></table>`;
-  }
-}
-
-async function printAbsenceStatsReport(){
-  await updateAdminAbsenceStats();
-  const scope = document.getElementById('absenceStatsScopeSelect')?.value || 'all';
-  const titlePart = scope === 'day' ? `ليوم ${document.getElementById('absenceStatsDaySelect')?.selectedOptions?.[0]?.textContent || ''}` : scope === 'week' ? `${document.getElementById('absenceStatsWeekSelect')?.selectedOptions?.[0]?.textContent || ''}` : 'شامل';
-  const summaryHtml = document.getElementById('absenceStatsSummary')?.innerHTML || '';
-  const tableHtml = document.getElementById('absenceStatsDetails')?.innerHTML || '<p>لا توجد بيانات.</p>';
-  const w = window.open('', '_blank');
-  if (!w) { window.print(); return; }
-  w.document.open();
-  w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>إحصائية الغياب</title><style>
-    @page{size:A4;margin:14mm 12mm;} body{font-family:Arial,'Tahoma',sans-serif;color:#0B2E6B;background:#fff;margin:0;}
-    .report-header{display:grid;grid-template-columns:130px 1fr;align-items:center;border-bottom:2px solid #E7771A;padding-bottom:10px;margin-bottom:14px;break-inside:avoid;}
-    .report-header img{width:120px;height:auto;justify-self:start}.report-title{text-align:center}.report-title h1{margin:0;font-size:22px}.report-title h2{margin:6px 0 0;font-size:16px;color:#333}
-    .summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 14px;break-inside:avoid}.summary>div{border:1px solid #DDE6F2;border-radius:10px;padding:8px;text-align:center;background:#F7FAFE}.summary strong{display:block;font-size:18px}.summary span{font-size:12px;color:#526070}
-    table{width:100%;border-collapse:collapse;font-size:11px;page-break-inside:auto}thead{display:table-header-group}tr{page-break-inside:avoid;page-break-after:auto}th{background:#FFF3E7;color:#0B2E6B;border:1px solid #D9E2EF;padding:6px}td{border:1px solid #D9E2EF;padding:5px;color:#111;line-height:1.35}.support-hall-table-wrap{overflow:visible!important;border:0!important}.soft-note{display:none}
-  </style></head><body><div class="report-header"><img src="assets/logo.png"><div class="report-title"><h1>إحصائية الغياب</h1><h2>${titlePart}</h2></div></div><div class="summary">${summaryHtml}</div>${tableHtml}</body></html>`);
-  w.document.close();
-  setTimeout(()=>{ w.focus(); w.print(); }, 500);
 }
 
 let pendingStudentCountDiffs = [];
@@ -2884,33 +3005,12 @@ function summarizeStudentCountsFromFlatRows(rows){
   // Legacy fallback for very old callers; Excel analysis now uses summarizeStudentCountsFromWorkbookRows.
   return summarizeStudentCountsFromWorkbookRows([{ name:'Sheet1', rows: rows || [] }]);
 }
-async function extractRowsFromPdfFile(file){
-  if (!window.pdfjsLib) throw new Error('PDFJS_NOT_LOADED');
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-  const buf = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({data:buf}).promise;
-  const rows = [];
-  for (let p=1; p<=pdf.numPages; p++) {
-    const page = await pdf.getPage(p);
-    const content = await page.getTextContent();
-    const lines = new Map();
-    content.items.forEach(item => {
-      const y = Math.round((item.transform && item.transform[5]) || 0);
-      const x = Math.round((item.transform && item.transform[4]) || 0);
-      const key = String(y);
-      if (!lines.has(key)) lines.set(key, []);
-      lines.get(key).push({x, text:item.str});
-    });
-    [...lines.entries()].sort((a,b)=>Number(b[0])-Number(a[0])).forEach(([,items]) => {
-      rows.push(items.sort((a,b)=>a.x-b.x).map(i=>i.text));
-    });
-  }
-  return rows;
-}
 async function loadStudentCountsWorkbook(file){
+  const problem = validateExcelFile(file);
+  if (problem) throw new Error(problem);
   const data = new Uint8Array(await file.arrayBuffer());
-  const wb = XLSX.read(data, { type:'array', cellDates:false });
-  return wb.SheetNames.map(sn => ({ name:sn, rows:XLSX.utils.sheet_to_json(wb.Sheets[sn], { header:1, defval:'', raw:false }) }));
+  const wb = XLSX.read(data, XLSX_SAFE_READ_OPTS);
+  return wb.SheetNames.slice(0, 400).map(sn => ({ name:String(sn).slice(0, 120), rows:XLSX.utils.sheet_to_json(wb.Sheets[sn], { header:1, defval:'', raw:false }) }));
 }
 function resetStudentCountsUpdateSection(message='سيتم عرض الفروقات هنا بعد تحليل الملف.'){
   pendingStudentCountDiffs = [];
@@ -3027,138 +3127,41 @@ async function applySelectedStudentCountUpdates(){
   alert('تم اعتماد التحديث ومسح ملف القوائم من الواجهة بنجاح.');
 }
 
-function getReportSelectedSections(){
-  const selected = {};
-  document.querySelectorAll('[data-report-section]').forEach(el => selected[el.dataset.reportSection] = !!el.checked);
-  return selected;
+// بيانات الترويسة والاعتماد في التقارير (غير سرية؛ تُحفظ في مستند الإعدادات العام)
+const REPORT_SETTING_FIELDS = {
+  supportChairName: "supportChairNameInput",
+  supportChairTitle: "supportChairTitleInput",
+  reportApprover2Name: "reportApprover2NameInput",
+  reportApprover2Title: "reportApprover2TitleInput"
+};
+function getReportSetting(key){
+  const cloud = cloudSettingsCache && cloudSettingsCache[key];
+  if (cloud !== undefined && cloud !== null) return String(cloud);
+  const local = localStorage.getItem("finalExamTimer.report." + key);
+  if (local !== null) return local;
+  if (key === "supportChairName") return localStorage.getItem(STORE_KEYS.supportChairName) || "";
+  if (key === "supportChairTitle") return localStorage.getItem(STORE_KEYS.supportChairTitle) || "";
+  return "";
 }
-function getReportScope(){
-  return document.querySelector('input[name="reportScope"]:checked')?.value || "daily";
-}
-function isDateInReportScope(dateObj, scope){
-  const d = new Date(dateObj);
-  const now = new Date();
-  if (scope === "all") return true;
-  if (scope === "daily") return isSameDay(d, now);
-  if (scope === "weekly") {
-    const start = new Date(now);
-    start.setHours(0,0,0,0);
-    start.setDate(start.getDate() - start.getDay());
-    const end = new Date(start);
-    end.setDate(start.getDate() + 7);
-    return d >= start && d < end;
-  }
-  return true;
-}
-function requestDateForScope(r){
-  return new Date(Number(r.createdAtMs || r.examEndMs || Date.now()));
-}
-function examDateForScope(e){
-  return combineDateTime(e.date, e.period.startMinutes);
-}
-function getReportScopeLabel(scope){
-  return scope === "daily" ? "تقرير يومي" : scope === "weekly" ? "تقرير أسبوعي" : "تقرير شامل";
-}
-function tableHtmlHorizontal(labels, values){
-  return `<table class="print-table print-summary-horizontal"><thead><tr>${labels.map(h=>`<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody><tr>${values.map(v=>`<td>${v}</td>`).join("")}</tr></tbody></table>`;
-}
-function getSupportReportTitleData(){
-  const term = getDisplayTerm();
-  return {
-    semester: term && term.active ? term.semester : (localStorage.getItem(STORE_KEYS.semester) || ""),
-    academicYear: term && term.academicYear ? term.academicYear : (localStorage.getItem(STORE_KEYS.academicYear) || ""),
-    chairName: localStorage.getItem(STORE_KEYS.supportChairName) || (cloudSettingsCache && cloudSettingsCache.supportChairName) || "",
-    chairTitle: localStorage.getItem(STORE_KEYS.supportChairTitle) || (cloudSettingsCache && cloudSettingsCache.supportChairTitle) || ""
-  };
-}
-function tableHtml(headers, rows){
-  return `<table class="print-table"><thead><tr>${headers.map(h=>`<th>${escapeHtml(h)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}">لا توجد بيانات</td></tr>`}</tbody></table>`;
-}
-function buildSupportReportHtml(requests=[]){
-  refreshAllExams();
-  const selected = getReportSelectedSections();
-  const title = getSupportReportTitleData();
-  const scope = getReportScope();
-  const scopeLabel = getReportScopeLabel(scope);
-  const exams = allExams.filter(e => isDateInReportScope(examDateForScope(e), scope));
-  const scopedRequests = requests.filter(r => isDateInReportScope(requestDateForScope(r), scope));
-  const absenceReqs = scopedRequests.filter(r=>r.kind === "absence");
-  const earlyReqs = scopedRequests.filter(r=>r.kind === "earlyFinish");
-  const activeReqs = scopedRequests.filter(r=>r.kind !== "absence" && r.kind !== "earlyFinish");
-  const absenceTotal = absenceReqs.reduce((s,r)=>s+(Number(r.absenceCount)||0),0);
-  const totalStudents = sumStudents(exams);
-  const summaryRows = [
-    ["نوع التقرير", escapeHtml(scopeLabel)],
-    ["عدد اللجان", toArabicDigits(computeCommitteeCount(exams))],
-    ["القاعات المستخدمة", toArabicDigits(unique(exams.map(e=>e.hall)).length)],
-    ["عدد المقررات", toArabicDigits(uniqueCourseCount(exams))],
-    ["عدد الشعب", toArabicDigits(exams.length)],
-    ["عدد الطلبة", toArabicDigits(totalStudents)],
-    ["عدد الغياب", toArabicDigits(absenceTotal)],
-    ["نسبة الغياب", toArabicDigits(totalStudents ? ((absenceTotal/totalStudents)*100).toFixed(2) : "0.00") + "%"],
-    ["عدد الاستدعاءات", toArabicDigits(activeReqs.length)],
-    ["إنهاء الاختبارات", toArabicDigits(earlyReqs.length)]
-  ];
-  const periodMap = new Map();
-  exams.forEach(e => { const k = periodKeyForExam(e); if (!periodMap.has(k)) periodMap.set(k, []); periodMap.get(k).push(e); });
-  const periodRows = [...periodMap.entries()].map(([period, exs], i)=>{
-    const abs = getAbsenceTotalForExams(exs);
-    const st = sumStudents(exs);
-    return [periodName(i), escapeHtml(period), toArabicDigits(computeCommitteeCount(exs)), toArabicDigits(unique(exs.map(e=>e.hall)).length), toArabicDigits(uniqueCourseCount(exs)), toArabicDigits(st), toArabicDigits(abs), toArabicDigits(st?((abs/st)*100).toFixed(2):"0.00")+"%"];
-  });
-  const hallRows = exams.slice().sort((a,b)=>String(a.hall).localeCompare(String(b.hall),'ar',{numeric:true})).map(e=>[
-    escapeHtml(e.hall), escapeHtml(e.courseName), escapeHtml(e.courseCode), escapeHtml(getSectionTypeLabel(e.section)), toArabicDigits(e.students), toArabicDigits(getAbsenceTotalForExams([e]))
-  ]);
-  const requestRows = scopedRequests.slice().sort((a,b)=>(a.createdAtMs||0)-(b.createdAtMs||0)).map(r=>[
-    r.createdAtMs ? escapeHtml(toArabicDigits(new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", {hour:"2-digit", minute:"2-digit", day:"2-digit", month:"2-digit"}).format(new Date(r.createdAtMs)))) : "",
-    escapeHtml(r.hall || ""), escapeHtml(r.type || r.kind || ""), escapeHtml(buildSupportRequestLabel(r))
-  ]);
-  const absenceRows = absenceReqs.slice().sort((a,b)=>String(a.courseCode||"").localeCompare(String(b.courseCode||""),'ar',{numeric:true})).map(r=>[
-    escapeHtml(r.courseName || ""), escapeHtml(r.courseCode || ""), escapeHtml(r.sectionLabel || getSectionTypeLabel(r.section || "")), toArabicDigits(Number(r.absenceCount)||0)
-  ]);
-  let sections = "";
-  if (selected.summary) sections += `<h2>الملخص الإحصائي</h2>${tableHtmlHorizontal(summaryRows.map(r=>r[0]), summaryRows.map(r=>r[1]))}`;
-  if (selected.periods) sections += `<h2>إحصائية الفترات</h2>${tableHtml(["الفترة","الوقت","اللجان","القاعات","المقررات","الطلبة","الغياب","نسبة الغياب"], periodRows)}`;
-  if (selected.halls) sections += `<h2>القاعات المستخدمة</h2>${tableHtml(["القاعة","اسم المقرر","الكود","الشعبة","الطلبة","الغياب"], hallRows)}`;
-  if (selected.absence) sections += `<h2>إحصائية الغياب</h2>${tableHtml(["اسم المقرر","كود المقرر","الشعبة","عدد الغياب"], absenceRows)}`;
-  if (selected.requests) sections += `<h2>سجل الاستدعاءات</h2>${tableHtml(["الوقت","القاعة","النوع","التفاصيل"], requestRows.filter(r=>!/غياب|انتهاء/.test(r[2]+r[3])))}`;
-  if (selected.finish) sections += `<h2>سجل إنهاء الاختبارات</h2>${tableHtml(["الوقت","القاعة","النوع","التفاصيل"], requestRows.filter(r=>/انتهاء/.test(r[2]+r[3])))}`;
-  const logo = selected.logo ? `<img class="print-logo" src="assets/logo.png" />` : "";
-  const signature = selected.signature ? `<div class="signature-block"><p>رئيس لجنة دعم ومراقبة الامتحانات</p><strong>${escapeHtml(title.chairName || "................................")}</strong><p>${escapeHtml(title.chairTitle || "")}</p><p>التوقيع: ................................</p></div>` : "";
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير لجنة دعم ومراقبة الامتحانات</title><style>
-    @page{size:A4;margin:16mm 14mm 14mm 14mm} @font-face{font-family:'UTASReport';src:url('assets/fonts/UTAS-Regular.woff2') format('woff2'),url('assets/fonts/UTAS-Regular.ttf') format('truetype');font-weight:400;font-style:normal}body{font-family:'UTASReport',Tahoma,Arial,sans-serif;color:#0B2E6B;line-height:1.55;margin:0;padding-top:42mm}.print-header{height:34mm;position:fixed;top:0;left:0;right:0;background:#fff;border-bottom:2px solid #0B2E6B;margin-bottom:12px;padding-bottom:7px;text-align:center;z-index:5}.print-logo{position:absolute;right:0;top:0;max-height:62px;max-width:205px;object-fit:contain}.print-header h1{font-size:23px;margin:4px 0}.print-header h2{font-size:16px;margin:2px 0;color:#123}.print-content{padding-top:0}.print-section h2,h2{font-size:17px;margin:16px 0 8px;color:#0B2E6B}.print-table{width:100%;border-collapse:collapse;margin-bottom:12px;font-size:11px;table-layout:auto}.print-table th,.print-table td{border:1px solid #B8C6D9;padding:5px;text-align:center;vertical-align:middle}.print-table th{background:#EAF2FF}.print-summary-horizontal{font-size:10px}.signature-block{margin-top:36px;text-align:left;color:#111}.report-date{text-align:left;color:#555;font-size:12px;margin-top:8px}@media print{button{display:none}.print-header{break-after:avoid;page-break-after:avoid}.print-section{break-inside:auto}thead{display:table-header-group}}
-  </style></head><body>${logo}<div class="print-header"><h1>تقرير لجنة دعم ومراقبة الامتحانات</h1><h2>الامتحانات النهائية للفصل الدراسي (${escapeHtml(title.semester)})</h2><h2>العام الأكاديمي (${escapeHtml(title.academicYear)})</h2><h2>${escapeHtml(scopeLabel)}</h2><div class="report-date">تاريخ إنشاء التقرير: ${escapeHtml(toArabicDigits(new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", {dateStyle:"medium", timeStyle:"short"}).format(new Date())))}</div></div><main class="print-content">${sections}${signature}</main><script>setTimeout(()=>window.print(),400)</script></body></html>`;
-}
-
-async function generateSupportReport(){
-  let requests = [];
-  try {
-    if (supportRequestsCollection()) {
-      const snap = await supportRequestsCollection().get();
-      requests = snap.docs.map(d=>({id:d.id, ...(d.data()||{})}));
-    }
-  } catch(err){ console.error(err); }
-  const html = buildSupportReportHtml(requests);
-  const w = window.open("", "_blank");
-  if (!w) return alert("تعذر فتح نافذة التقرير. تحقق من إعدادات المتصفح.");
-  w.document.open(); w.document.write(html); w.document.close();
+function fillReportSettingInputs(){
+  Object.entries(REPORT_SETTING_FIELDS).forEach(([key, id]) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = getReportSetting(key); });
 }
 function initReportTools(){
-  const chairName = document.getElementById("supportChairNameInput");
-  const chairTitle = document.getElementById("supportChairTitleInput");
-  if (chairName) chairName.value = localStorage.getItem(STORE_KEYS.supportChairName) || (cloudSettingsCache && cloudSettingsCache.supportChairName) || "";
-  if (chairTitle) chairTitle.value = localStorage.getItem(STORE_KEYS.supportChairTitle) || (cloudSettingsCache && cloudSettingsCache.supportChairTitle) || "";
+  fillReportSettingInputs();
   document.getElementById("saveReportSettingsBtn")?.addEventListener("click", () => {
     if (!requireCloudForSharedSave()) return;
-    const name = chairName ? chairName.value.trim() : "";
-    const title = chairTitle ? chairTitle.value.trim() : "";
-    localStorage.setItem(STORE_KEYS.supportChairName, name);
-    localStorage.setItem(STORE_KEYS.supportChairTitle, title);
-    saveCloudSettings({ supportChairName:name, supportChairTitle:title });
-    logAdminOperation("حفظ بيانات رئيس لجنة الدعم", name);
-    const status = document.getElementById("reportStatus"); if (status) status.textContent = "تم حفظ بيانات التقرير.";
+    const payload = {};
+    Object.entries(REPORT_SETTING_FIELDS).forEach(([key, id]) => {
+      const v = String(document.getElementById(id)?.value || "").trim().slice(0, 120);
+      payload[key] = v;
+      localStorage.setItem("finalExamTimer.report." + key, v);
+    });
+    localStorage.setItem(STORE_KEYS.supportChairName, payload.supportChairName);
+    localStorage.setItem(STORE_KEYS.supportChairTitle, payload.supportChairTitle);
+    saveCloudSettings(payload);
+    logAdminOperation("حفظ بيانات الترويسة والاعتماد في التقارير", payload.supportChairName);
+    const status = document.getElementById("reportStatus"); if (status) status.textContent = "تم حفظ بيانات التقارير.";
   });
-  document.getElementById("generateSupportReportBtn")?.addEventListener("click", generateSupportReport);
 }
 
 function initAdmin(){
@@ -3171,79 +3174,66 @@ function initAdmin(){
   initHallLockAdmin();
   initSettingsSidebar();
   setAdminSupportButtonVisible(false);
-  const login = document.getElementById("loginPanel"); const settings = document.getElementById("settingsPanel");
   document.getElementById("loginBtn")?.addEventListener("click", async () => {
     try {
-      if (cloudAuthReady && cloudAuth) {
-        const provider = new window.firebase.auth.GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: "select_account" });
-        const result = await cloudAuth.signInWithPopup(provider);
-        const user = result.user;
-        const allowed = user && await isAuthorizedAdmin(user.email);
-        if (!allowed) {
-          await cloudAuth.signOut();
-          return alert("هذا الحساب غير مصرح له بالدخول إلى الإعدادات.");
-        }
-        adminAuthorized = true;
-        adminUserEmail = normalizeEmail(user.email);
-        sessionStorage.setItem("finalExamTimer.adminLoggedIn","true");
-        login.classList.add("hidden"); settings.classList.remove("hidden"); setAdminSupportButtonVisible(true);
-        updateStats(); resetAdminInactivity(); loadAdminsList();
-      } else {
-        alert("Firebase Authentication غير مفعّل. يرجى تفعيل Google Sign-in في Firebase.");
-      }
+      if (!(cloudAuthReady && cloudAuth)) return alert("تعذر تحميل Firebase Authentication. تحقق من الاتصال بالإنترنت ثم أعد تحميل الصفحة.");
+      // جلسة المسؤول تنتهي بإغلاق التبويب (لا تُحفظ في المتصفح بعده)
+      await cloudAuth.setPersistence(window.firebase.auth.Auth.Persistence.SESSION);
+      const provider = new window.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      // التحقق من الصلاحية وإظهار لوحة الإعدادات يتمّان داخل handleAuthStateChanged فقط (مصدر واحد للحقيقة).
+      await cloudAuth.signInWithPopup(provider);
     } catch (err) {
       console.error(err);
+      if (err && (err.code === "auth/popup-closed-by-user" || err.code === "auth/cancelled-popup-request")) return;
       alert("تعذر تسجيل الدخول باستخدام Google. تحقق من تفعيل Google في Firebase ومن إضافة نطاق Vercel في Authorized domains.");
     }
   });
+  document.getElementById("staffLoginForm")?.addEventListener("submit", ev => { ev.preventDefault(); staffLogin(); });
+  document.getElementById("adminLogoutBtn")?.addEventListener("click", () => adminLogout());
   updateDataFileInfo();
   setCloudStatus(cloudStatusText);
   document.getElementById("adminOpenSupportBtn")?.addEventListener("click", () => {
-    sessionStorage.setItem("finalExamTimer.supportLoggedIn", "true");
-    location.hash = "support";
+    // المسؤول الموثّق يدخل صفحة الدعم دون رمز (تمنحه القواعد صلاحية القراءة).
+    if (adminSessionActive()) location.hash = "support";
   });
   document.getElementById("excelFile")?.addEventListener("change", handleExcelUpload);
   document.getElementById("replaceDataBtn")?.addEventListener("click", replaceCurrentData);
-  document.getElementById("savePasswordBtn")?.addEventListener("click", async () => {
-    const current = document.getElementById("currentPassword")?.value || "";
-    const np = document.getElementById("newPassword")?.value.trim() || "";
-    const cp = document.getElementById("confirmPassword")?.value.trim() || "";
-    if (np.length < 6) return alert("يرجى إدخال كلمة مرور جديدة من 6 خانات على الأقل.");
-    if (np !== cp) return alert("كلمة المرور الجديدة وتأكيدها غير متطابقين.");
-    if (cloudAuthReady && cloudAuth && cloudAuth.currentUser) {
-      try {
-        const user = cloudAuth.currentUser;
-        const credential = window.firebase.auth.EmailAuthProvider.credential(user.email, current);
-        await user.reauthenticateWithCredential(credential);
-        await user.updatePassword(np);
-        await saveCloudSettings({ passwordHintUpdatedAt: Date.now() });
-        ["currentPassword","newPassword","confirmPassword"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
-        alert("تم تغيير كلمة مرور حساب Firebase Authentication. ستعمل على جميع الأجهزة.");
-      } catch (err) {
-        console.error(err);
-        alert("تعذر تغيير كلمة المرور. تحقق من كلمة المرور الحالية أو أعد تسجيل الدخول.");
-      }
-    } else {
-      const oldPw = getAdminPassword();
-      if (current !== oldPw) return alert("الرقم السري الحالي غير صحيح.");
-      if (!requireCloudForSharedSave()) return;
-      localStorage.setItem(STORE_KEYS.password, np);
-      cloudSettingsCache = { ...(cloudSettingsCache || {}), password: np };
-      saveCloudSettings({ password: np });
-      ["currentPassword","newPassword","confirmPassword"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
-      alert("تم حفظ الرقم السري الجديد.");
-    }
-  });
   initEditTools();
   initManualExamForm();
-  initAdminManagement();
+  initStaffManagement();
 }
 
-function initAdminManagement(){
-  const addBtn = document.getElementById("addAdminBtn");
-  if (!addBtn) return;
-  addBtn.addEventListener("click", addAdminEmail);
+// ---------------------------------------------------------------- دخول الأعضاء (بريد + رمز)
+function setStaffLoginError(msg){
+  const el = document.getElementById("staffLoginError");
+  if (el) el.textContent = msg || "";
+}
+async function staffLogin(){
+  const emailEl = document.getElementById("staffEmailInput");
+  const codeEl = document.getElementById("staffCodeInput");
+  const btn = document.getElementById("staffLoginBtn");
+  const email = normalizeEmail(emailEl && emailEl.value);
+  const code = codeEl ? codeEl.value : "";
+  setStaffLoginError("");
+  if (!(cloudAuthReady && cloudAuth)) return setStaffLoginError("تعذر تحميل Firebase Authentication. تحقق من الاتصال بالإنترنت ثم أعد تحميل الصفحة.");
+  if (!email || !code) return setStaffLoginError("أدخل البريد الإلكتروني ورمز الدخول.");
+  if (btn) btn.disabled = true;
+  try {
+    // الجلسة تنتهي بإغلاق التبويب. التحقق من الدور يتم في handleAuthStateChanged (مصدر واحد للحقيقة).
+    await cloudAuth.setPersistence(window.firebase.auth.Auth.Persistence.SESSION);
+    await cloudAuth.signInWithEmailAndPassword(email, code);
+    if (codeEl) codeEl.value = "";
+  } catch (err) {
+    const c = err && err.code;
+    if (codeEl) codeEl.value = "";
+    if (c === "auth/too-many-requests") setStaffLoginError("محاولات كثيرة خاطئة. انتظر قليلًا ثم أعد المحاولة.");
+    else if (c === "auth/network-request-failed") setStaffLoginError("تعذر الاتصال بالإنترنت. أعد المحاولة.");
+    else if (c === "auth/user-disabled") setStaffLoginError("هذا الحساب معطّل. تواصل مع مدير النظام.");
+    else setStaffLoginError("بيانات الدخول غير صحيحة.");   // رسالة موحّدة: لا نكشف وجود البريد من عدمه
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 function initManualExamForm(){
   document.getElementById("addManualExamBtn")?.addEventListener("click", () => {
@@ -3272,73 +3262,383 @@ function initManualExamForm(){
   });
 }
 
-function renderAdminsListFromDocs(docs){
-  const box = document.getElementById("adminsList");
-  if (!box) return;
-  const admins = docs.map(doc => ({ id: doc.id, ...(doc.data ? doc.data() : doc) }))
-    .map(a => ({ ...a, email: normalizeEmail(a.email || a.id) }))
-    .filter(a => a.email)
-    .sort((a,b) => (a.email === PRIMARY_ADMIN_EMAIL ? -1 : b.email === PRIMARY_ADMIN_EMAIL ? 1 : a.email.localeCompare(b.email)));
-  if (!admins.some(a => a.email === PRIMARY_ADMIN_EMAIL)) admins.unshift({ email: PRIMARY_ADMIN_EMAIL, protected: true, role: "owner" });
-  box.innerHTML = admins.map(a => {
-    const isPrimary = a.email === PRIMARY_ADMIN_EMAIL;
-    return `<div class="admin-user-row">
-      <div><strong>${escapeHtml(a.email)}</strong>${isPrimary ? '<span>مالك النظام</span>' : '<span>أدمن</span>'}</div>
-      ${isPrimary ? '<em>لا يمكن حذفه</em>' : `<button type="button" class="danger-btn" data-remove-admin="${escapeHtml(a.email)}">حذف</button>`}
-    </div>`;
-  }).join("");
-  box.querySelectorAll("[data-remove-admin]").forEach(btn => {
-    btn.addEventListener("click", () => removeAdminEmail(btn.getAttribute("data-remove-admin")));
-  });
+// ---------------------------------------------------------------- إدارة حسابات الأعضاء (عبر دالة الخادم /api/staff)
+// إنشاء الحسابات وتغيير الرموز وتعطيلها وحذفها تتمّ كلها على الخادم بـ Admin SDK؛ المتصفح لا يكتب في staff ولا يرى الرموز.
+const STAFF_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+function generateStaffCode(len = 14){
+  // رمز عشوائي بمولّد التشفير في المتصفح؛ حروف لا تلتبس (بلا O/0/l/1/I) ومن 14 خانة.
+  const max = Math.floor(256 / STAFF_CODE_ALPHABET.length) * STAFF_CODE_ALPHABET.length;
+  let out = "";
+  const buf = new Uint8Array(32);
+  while (out.length < len) {
+    crypto.getRandomValues(buf);
+    for (const n of buf) { if (n < max && out.length < len) out += STAFF_CODE_ALPHABET[n % STAFF_CODE_ALPHABET.length]; }
+  }
+  return out;
 }
-async function loadAdminsList(){
-  const box = document.getElementById("adminsList");
-  if (!box || !cloudDb) return;
-  await ensurePrimaryAdminDoc();
-  if (adminsUnsubscribe) { try { adminsUnsubscribe(); } catch {} adminsUnsubscribe = null; }
-  adminsUnsubscribe = cloudDb.collection("admins").onSnapshot(snap => {
-    renderAdminsListFromDocs(snap.docs);
+async function callStaffApi(payload){
+  const u = cloudAuth && cloudAuth.currentUser;
+  if (!u || u.isAnonymous || !adminSessionActive()) throw Object.assign(new Error("انتهت الجلسة. سجّل الدخول من جديد."), { code: "no-session" });
+  const token = await u.getIdToken(true);
+  let res;
+  try {
+    res = await fetch(STAFF_API_PATH, {
+      method: "POST", cache: "no-store", credentials: "omit",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify(payload)
+    });
+  } catch { throw Object.assign(new Error("تعذر الاتصال بالخادم. تحقق من الإنترنت."), { code: "network" }); }
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok || !data || data.ok !== true) {
+    throw Object.assign(new Error((data && data.error) || "تعذر تنفيذ الطلب على الخادم."), { code: (data && data.code) || "server", status: res.status });
+  }
+  return data;
+}
+function setStaffStatus(msg, isError){
+  const el = document.getElementById("staffMgmtStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.style.color = isError ? "#B42318" : "";
+}
+let staffRowsCache = [];
+function renderStaffList(){
+  const box = document.getElementById("staffList");
+  if (!box) return;
+  const rows = staffRowsCache.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
+  const ownerRow = `<div class="staff-row"><div class="who"><strong>${escapeHtml(OWNER_NAME)}</strong><span>${escapeHtml(ROLE_LABELS.owner)} <span class="staff-badge">حساب Google</span></span><span class="mail">${escapeHtml(PRIMARY_ADMIN_EMAIL)}</span></div><div class="ops"><em>لا يمكن تعديله أو حذفه</em></div></div>`;
+  const me = adminUserEmail;
+  box.innerHTML = ownerRow + rows.map(r => {
+    const self = r.email === me;
+    const off = r.disabled === true;
+    return `<div class="staff-row${off ? " is-disabled" : ""}">
+      <div class="who"><strong>${escapeHtml(r.name || r.email)}</strong>
+        <span>${escapeHtml(ROLE_LABELS[r.role] || r.role)}${off ? ' <span class="staff-badge off">معطّل</span>' : ""}${self ? ' <span class="staff-badge">حسابك</span>' : ""}</span>
+        <span class="mail">${escapeHtml(r.email)}</span></div>
+      <div class="ops">
+        <button type="button" data-staff-edit="${escapeHtml(r.email)}">تعديل / رمز جديد</button>
+        ${self ? "" : `<button type="button" data-staff-toggle="${escapeHtml(r.email)}">${off ? "تفعيل" : "تعطيل"}</button>
+        <button type="button" class="danger-btn" data-staff-delete="${escapeHtml(r.email)}">حذف</button>`}
+      </div></div>`;
+  }).join("");
+  box.querySelectorAll("[data-staff-edit]").forEach(b => b.addEventListener("click", () => openStaffEdit(b.getAttribute("data-staff-edit"))));
+  box.querySelectorAll("[data-staff-toggle]").forEach(b => b.addEventListener("click", () => toggleStaffDisabled(b.getAttribute("data-staff-toggle"))));
+  box.querySelectorAll("[data-staff-delete]").forEach(b => b.addEventListener("click", () => deleteStaffAccount(b.getAttribute("data-staff-delete"))));
+}
+function loadStaffList(){
+  const box = document.getElementById("staffList");
+  if (!box || !cloudDb || !adminSessionActive() || staffUnsubscribe) return;
+  staffUnsubscribe = cloudDb.collection("staff").onSnapshot(snap => {
+    staffRowsCache = snap.docs.map(d => ({ email: normalizeEmail(d.id), ...(d.data() || {}) })).filter(r => r.email);
+    renderStaffList();
   }, err => {
     console.error(err);
-    box.innerHTML = '<p class="soft-note">تعذر تحميل قائمة المسؤولين. تحقق من قواعد Firestore.</p>';
+    box.innerHTML = '<p class="soft-note">تعذر تحميل قائمة الحسابات. تحقق من قواعد Firestore.</p>';
   });
 }
-async function addAdminEmail(){
-  if (!requireCloudForSharedSave()) return;
-  const input = document.getElementById("newAdminEmail");
-  const email = normalizeEmail(input?.value || "");
-  if (!email || !email.includes("@")) return alert("يرجى إدخال بريد إلكتروني صحيح.");
-  try {
-    await adminDoc(email).set({
-      email,
-      role: email === PRIMARY_ADMIN_EMAIL ? "owner" : "admin",
-      protected: email === PRIMARY_ADMIN_EMAIL,
-      addedBy: adminUserEmail || (cloudAuth.currentUser && cloudAuth.currentUser.email) || "",
-      createdAt: window.firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
-    if (input) input.value = "";
-    logAdminOperation("إضافة أدمن", email);
-    alert("تمت إضافة الأدمن.");
-  } catch (err) {
-    console.error(err);
-    alert("تعذرت إضافة الأدمن. تحقق من قواعد Firestore.");
-  }
+function findStaffRow(email){ return staffRowsCache.find(r => r.email === normalizeEmail(email)); }
+function validateStaffCodeClient(code){
+  if (typeof code !== "string" || code.length < 10) return "رمز الدخول 10 خانات على الأقل.";
+  if (code.length > 128) return "رمز الدخول طويل جدًا.";
+  if (/^(.)\1+$/.test(code)) return "رمز الدخول ضعيف؛ لا تكرّر الخانة نفسها.";
+  return "";
 }
-async function removeAdminEmail(email){
-  if (!requireCloudForSharedSave()) return;
-  email = normalizeEmail(email);
-  if (email === PRIMARY_ADMIN_EMAIL) return alert("لا يمكن حذف المسؤول الرئيسي.");
-  const ok = await showConfirmModal("هل تريد حذف هذا الأدمن من قائمة المصرح لهم؟", "حذف أدمن", { yesText:"حذف", noText:"إلغاء" });
-  if (!ok) return;
+async function addStaffAccount(){
+  const nameEl = document.getElementById("staffNewName"), emailEl = document.getElementById("staffNewEmail");
+  const roleEl = document.getElementById("staffNewRole"), codeEl = document.getElementById("staffNewCode");
+  const btn = document.getElementById("staffAddBtn");
+  const name = String(nameEl?.value || "").replace(/\s+/g, " ").trim();
+  const email = normalizeEmail(emailEl?.value);
+  const role = roleEl?.value;
+  const code = codeEl?.value || "";
+  if (!adminSessionActive()) return setStaffStatus("انتهت الجلسة. سجّل الدخول من جديد.", true);
+  if (name.length < 2 || name.length > 80) return setStaffStatus("أدخل الاسم الكامل (حرفان على الأقل).", true);
+  if (!/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(email) || email.length > 254) return setStaffStatus("أدخل بريدًا إلكترونيًا صحيحًا.", true);
+  if (email === PRIMARY_ADMIN_EMAIL) return setStaffStatus("هذا بريد مدير النظام.", true);
+  if (!["deputy", "chair", "dean", "member"].includes(role)) return setStaffStatus("اختر الدور.", true);
+  const codeErr = validateStaffCodeClient(code);
+  if (codeErr) return setStaffStatus(codeErr, true);
+  if (btn) btn.disabled = true;
+  setStaffStatus("جارٍ إنشاء الحساب…");
   try {
-    await adminDoc(email).delete();
-    logAdminOperation("حذف أدمن", email);
-    alert("تم حذف الأدمن بنجاح.");
-    loadAdminsList();
+    await callStaffApi({ action: "create", email, name, role, password: code });
+    setStaffStatus(`تم إنشاء حساب «${name}». انسخ رمز الدخول الظاهر في الخانة الآن وسلّمه لصاحبه بطريقة آمنة؛ لن يظهر مرة أخرى ويُمسح من الشاشة خلال دقيقتين.`);
+    if (nameEl) nameEl.value = "";
+    if (emailEl) emailEl.value = "";
+    scheduleStaffCodeWipe();
+  } catch (err) {
+    setStaffStatus(err.message || "تعذر إنشاء الحساب.", true);
+  } finally { if (btn) btn.disabled = false; }
+}
+let staffCodeWipeTimer = null;
+function scheduleStaffCodeWipe(){
+  clearTimeout(staffCodeWipeTimer);
+  staffCodeWipeTimer = setTimeout(() => { const el = document.getElementById("staffNewCode"); if (el) el.value = ""; }, 120000);
+}
+let staffEditing = null;
+function openStaffEdit(email){
+  const row = findStaffRow(email);
+  const modal = document.getElementById("staffEditModal");
+  if (!row || !modal) return;
+  staffEditing = row;
+  document.getElementById("staffEditEmail").textContent = row.email;
+  document.getElementById("staffEditName").value = row.name || "";
+  const roleSel = document.getElementById("staffEditRole");
+  roleSel.value = row.role;
+  roleSel.disabled = row.email === adminUserEmail;   // لا يغيّر المرء دور نفسه
+  document.getElementById("staffEditCode").value = "";
+  document.getElementById("staffEditError").textContent = "";
+  modal.classList.remove("hidden");
+  document.getElementById("staffEditName").focus();
+}
+function closeStaffEdit(){
+  staffEditing = null;
+  document.getElementById("staffEditModal")?.classList.add("hidden");
+  const c = document.getElementById("staffEditCode"); if (c) c.value = "";
+}
+async function saveStaffEdit(){
+  const row = staffEditing;
+  if (!row) return;
+  const errEl = document.getElementById("staffEditError");
+  const name = String(document.getElementById("staffEditName").value || "").replace(/\s+/g, " ").trim();
+  const role = document.getElementById("staffEditRole").value;
+  const code = document.getElementById("staffEditCode").value || "";
+  const payload = { action: "update", email: row.email };
+  if (name !== row.name) { if (name.length < 2 || name.length > 80) { errEl.textContent = "الاسم من حرفين إلى 80 حرفًا."; return; } payload.name = name; }
+  if (role !== row.role && row.email !== adminUserEmail) payload.role = role;
+  if (code) { const ce = validateStaffCodeClient(code); if (ce) { errEl.textContent = ce; return; } payload.password = code; }
+  if (Object.keys(payload).length === 2) { closeStaffEdit(); return; }
+  const btn = document.getElementById("staffEditSaveBtn");
+  btn.disabled = true; errEl.textContent = "";
+  try {
+    await callStaffApi(payload);
+    closeStaffEdit();
+    setStaffStatus(payload.password ? `تم تحديث «${row.name}». سُلّم الرمز الجديد لصاحبه بطريقة آمنة؛ أُنهيت جلساته القديمة.` : `تم تحديث «${row.name}».`);
+  } catch (err) { errEl.textContent = err.message || "تعذر الحفظ."; }
+  finally { btn.disabled = false; }
+}
+async function toggleStaffDisabled(email){
+  const row = findStaffRow(email);
+  if (!row) return;
+  const disable = row.disabled !== true;
+  const ok = await showConfirmModal(disable ? `تعطيل حساب «${row.name}»؟ ستُنهى جلساته فورًا ولن يستطيع الدخول حتى تعيد تفعيله.` : `إعادة تفعيل حساب «${row.name}»؟`, disable ? "تعطيل حساب" : "تفعيل حساب", { yesText: disable ? "تعطيل" : "تفعيل", noText: "إلغاء" });
+  if (!ok) return;
+  try { await callStaffApi({ action: "update", email: row.email, disabled: disable }); setStaffStatus(disable ? "تم تعطيل الحساب." : "تمت إعادة تفعيل الحساب."); }
+  catch (err) { setStaffStatus(err.message || "تعذر تنفيذ العملية.", true); }
+}
+async function deleteStaffAccount(email){
+  const row = findStaffRow(email);
+  if (!row) return;
+  const ok = await showConfirmModal(`حذف حساب «${row.name}» نهائيًا؟ لا يمكن التراجع، وستبقى ملاحظاته القديمة محفوظة باسمه.`, "حذف حساب", { yesText: "حذف نهائيًا", noText: "إلغاء" });
+  if (!ok) return;
+  try { await callStaffApi({ action: "delete", email: row.email }); setStaffStatus("تم حذف الحساب."); }
+  catch (err) { setStaffStatus(err.message || "تعذر حذف الحساب.", true); }
+}
+function initStaffManagement(){
+  document.getElementById("staffAddBtn")?.addEventListener("click", addStaffAccount);
+  document.getElementById("staffGenCodeBtn")?.addEventListener("click", () => { const el = document.getElementById("staffNewCode"); if (el) el.value = generateStaffCode(); });
+  document.getElementById("staffEditGenBtn")?.addEventListener("click", () => { const el = document.getElementById("staffEditCode"); if (el) el.value = generateStaffCode(); });
+  document.getElementById("staffEditSaveBtn")?.addEventListener("click", saveStaffEdit);
+  document.getElementById("staffEditCancelBtn")?.addEventListener("click", closeStaffEdit);
+  initNoteForm();
+}
+
+// ---------------------------------------------------------------- ملاحظات لجنة دعم ومراقبة الامتحانات
+let editingNoteId = "";
+let noteFormReady = false;
+function noteDatesFromSchedule(){
+  return unique(getAllNormalizedExams().map(e => e.date).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))).sort();
+}
+function formatNoteDate(date){
+  try {
+    const d = new Date(date + "T12:00:00");
+    const day = new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", { weekday: "long" }).format(d);
+    return `${day} ${date}`;
+  } catch { return date; }
+}
+function localTodayISO(){ const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; }
+function fillNoteDateOptions(){
+  const sel = document.getElementById("noteDateSelect");
+  if (!sel) return;
+  const dates = noteDatesFromSchedule();
+  const keep = sel.value;
+  sel.innerHTML = dates.length ? dates.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(formatNoteDate(d))}</option>`).join("") : '<option value="">لا توجد أيام في الجدول</option>';
+  const today = localTodayISO();
+  if (keep && dates.includes(keep)) sel.value = keep;
+  else if (dates.includes(today)) sel.value = today;
+  else sel.value = dates.filter(d => d <= today).pop() || dates[0] || "";
+  fillNotePeriodOptions();
+}
+function fillNotePeriodOptions(){
+  const date = document.getElementById("noteDateSelect")?.value || "";
+  const sel = document.getElementById("notePeriodSelect");
+  if (!sel) return;
+  const exams = getAllNormalizedExams().filter(e => e.date === date);
+  const periods = unique(exams.map(e => periodKeyForExam(e))).sort((a, b) => {
+    const pa = exams.find(e => periodKeyForExam(e) === a), pb = exams.find(e => periodKeyForExam(e) === b);
+    return ((pa && pa.period.startMinutes) || 0) - ((pb && pb.period.startMinutes) || 0);
+  });
+  const keep = sel.value;
+  sel.innerHTML = periods.length ? periods.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(k)}</option>`).join("") : '<option value="">—</option>';
+  if (keep && periods.includes(keep)) sel.value = keep;
+  fillNoteHallOptions();
+}
+function fillNoteHallOptions(){
+  const date = document.getElementById("noteDateSelect")?.value || "";
+  const pk = document.getElementById("notePeriodSelect")?.value || "";
+  const sel = document.getElementById("noteHallSelect");
+  if (!sel) return;
+  const halls = unique(getAllNormalizedExams().filter(e => e.date === date && periodKeyForExam(e) === pk).map(e => e.hall)).sort((a, b) => a.localeCompare(b, "ar"));
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">— عامّ للفترة —</option>' + halls.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join("");
+  if (keep && halls.includes(keep)) sel.value = keep;
+}
+function setNoteStatus(msg, isError){
+  const el = document.getElementById("noteStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.style.color = isError ? "#B42318" : "";
+}
+function resetNoteForm(){
+  editingNoteId = "";
+  const d = document.getElementById("noteDetailsInput"); if (d) d.value = "";
+  const btn = document.getElementById("addNoteBtn"); if (btn) btn.textContent = "إضافة بند";
+  ["noteDateSelect", "notePeriodSelect"].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
+  document.getElementById("cancelNoteEditBtn")?.remove();
+}
+function initNoteForm(){
+  if (noteFormReady) { fillNoteDateOptions(); return; }
+  const typeSel = document.getElementById("noteTypeSelect");
+  if (!typeSel) return;
+  noteFormReady = true;
+  typeSel.innerHTML = Object.entries(NOTE_TYPES).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join("");
+  document.getElementById("noteDateSelect")?.addEventListener("change", fillNotePeriodOptions);
+  document.getElementById("notePeriodSelect")?.addEventListener("change", fillNoteHallOptions);
+  document.getElementById("addNoteBtn")?.addEventListener("click", saveNote);
+  document.getElementById("notesFilterDate")?.addEventListener("change", renderNotesList);
+  fillNoteDateOptions();
+}
+async function saveNote(){
+  if (!sessionCanWriteNotes()) return setNoteStatus("لا تملك صلاحية كتابة الملاحظات.", true);
+  const col = committeeNotesCollection();
+  if (!col) return setNoteStatus("المزامنة السحابية غير متاحة.", true);
+  const date = document.getElementById("noteDateSelect")?.value || "";
+  const periodKey = document.getElementById("notePeriodSelect")?.value || "";
+  const hall = document.getElementById("noteHallSelect")?.value || "";
+  const type = document.getElementById("noteTypeSelect")?.value || "";
+  const details = String(document.getElementById("noteDetailsInput")?.value || "").replace(/\r\n/g, "\n").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !periodKey) return setNoteStatus("اختر اليوم والفترة أولًا.", true);
+  if (!NOTE_TYPES[type]) return setNoteStatus("اختر نوع البند.", true);
+  if (type === "other" && !details) return setNoteStatus("اكتب تفاصيل البند عند اختيار «أخرى».", true);
+  if (details.length > 1000) return setNoteStatus("التفاصيل أطول من 1000 حرف.", true);
+  const btn = document.getElementById("addNoteBtn");
+  btn.disabled = true;
+  try {
+    if (editingNoteId) {
+      const FV = window.firebase.firestore.FieldValue;
+      await col.doc(editingNoteId).update({ type, details, hall: hall || FV.delete(), updatedAtMs: Date.now() });
+      setNoteStatus("تم حفظ التعديل.");
+    } else {
+      const doc = { date, periodKey, type, details, authorEmail: adminUserEmail, authorName: adminName, createdAtMs: Date.now() };
+      if (hall) doc.hall = hall;
+      await col.add(doc);
+      setNoteStatus("تمت إضافة البند. يمكنك إضافة بند آخر لنفس الفترة.");
+    }
+    resetNoteForm();
   } catch (err) {
     console.error(err);
-    alert("تعذر حذف الأدمن. تحقق من قواعد Firestore.");
+    setNoteStatus(err && err.code === "permission-denied" ? "رُفض الحفظ: تحقق من صلاحيتك أو أعد تسجيل الدخول." : "تعذر حفظ البند. أعد المحاولة.", true);
+  } finally { btn.disabled = false; }
+}
+function startNotesListener(){
+  const col = committeeNotesCollection();
+  if (!col || notesUnsubscribe || !sessionCanWriteNotes()) return;
+  notesUnsubscribe = col.onSnapshot(snap => {
+    committeeNotesCache = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+    renderNotesUi();
+  }, err => {
+    console.error(err);
+    const box = document.getElementById("notesList");
+    if (box) box.innerHTML = '<p class="soft-note">تعذر تحميل الملاحظات. تحقق من قواعد Firestore.</p>';
+  });
+}
+function renderNotesUi(){
+  if (!sessionCanWriteNotes()) return;
+  initNoteForm();
+  const f = document.getElementById("notesFilterDate");
+  if (f) {
+    const days = unique(committeeNotesCache.map(n => n.date)).sort().reverse();
+    const keep = f.value;
+    f.innerHTML = '<option value="">كل الأيام</option>' + days.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(formatNoteDate(d))}</option>`).join("");
+    if (keep && days.includes(keep)) f.value = keep;
   }
+  renderNotesList();
+}
+function periodStartMinutesFromKey(pk){
+  const m = String(pk || "").match(/(\d{1,2}):(\d{2})/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+}
+function renderNotesList(){
+  const box = document.getElementById("notesList");
+  if (!box) return;
+  const filter = document.getElementById("notesFilterDate")?.value || "";
+  const notes = committeeNotesCache.filter(n => !filter || n.date === filter);
+  if (!notes.length) { box.innerHTML = '<p class="soft-note">لا توجد ملاحظات مسجّلة بعد.</p>'; return; }
+  const byDay = new Map();
+  notes.forEach(n => { if (!byDay.has(n.date)) byDay.set(n.date, []); byDay.get(n.date).push(n); });
+  const days = [...byDay.keys()].sort().reverse();
+  box.innerHTML = days.map(day => {
+    const periods = new Map();
+    byDay.get(day).forEach(n => { if (!periods.has(n.periodKey)) periods.set(n.periodKey, []); periods.get(n.periodKey).push(n); });
+    const pks = [...periods.keys()].sort((a, b) => periodStartMinutesFromKey(a) - periodStartMinutesFromKey(b));
+    return `<div class="notes-day"><h3>${escapeHtml(formatNoteDate(day))}</h3>${pks.map(pk => `
+      <div class="notes-day-period">الفترة: ${escapeHtml(pk)}</div>
+      ${periods.get(pk).sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)).map(n => {
+        const mine = n.authorEmail === adminUserEmail;
+        const canDel = mine || adminSessionActive();
+        return `<div class="note-row">
+          <span class="note-type t-${escapeHtml(n.type)}">${escapeHtml(NOTE_TYPES[n.type] || n.type)}</span>
+          <div class="note-body">${n.details ? escapeHtml(n.details).replace(/\n/g, "<br>") : '<em>—</em>'}
+            <span class="note-meta">${n.hall ? "القاعة: " + escapeHtml(n.hall) + " · " : ""}أعدّه: ${escapeHtml(n.authorName || n.authorEmail || "")}</span></div>
+          <div class="note-actions">${mine ? `<button type="button" data-note-edit="${escapeHtml(n.id)}">تعديل</button>` : ""}${canDel ? `<button type="button" class="danger-btn" data-note-del="${escapeHtml(n.id)}">حذف</button>` : ""}</div>
+        </div>`;
+      }).join("")}`).join("")}</div>`;
+  }).join("");
+  box.querySelectorAll("[data-note-edit]").forEach(b => b.addEventListener("click", () => beginNoteEdit(b.getAttribute("data-note-edit"))));
+  box.querySelectorAll("[data-note-del]").forEach(b => b.addEventListener("click", () => deleteNote(b.getAttribute("data-note-del"))));
+}
+function beginNoteEdit(id){
+  const n = committeeNotesCache.find(x => x.id === id);
+  if (!n || n.authorEmail !== adminUserEmail) return;
+  editingNoteId = id;
+  const dateSel = document.getElementById("noteDateSelect"), perSel = document.getElementById("notePeriodSelect");
+  if (dateSel) { if (![...dateSel.options].some(o => o.value === n.date)) dateSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.date)}">${escapeHtml(formatNoteDate(n.date))}</option>`); dateSel.value = n.date; }
+  fillNotePeriodOptions();
+  if (perSel) { if (![...perSel.options].some(o => o.value === n.periodKey)) perSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.periodKey)}">${escapeHtml(n.periodKey)}</option>`); perSel.value = n.periodKey; }
+  fillNoteHallOptions();
+  const hallSel = document.getElementById("noteHallSelect");
+  if (hallSel) { if (n.hall && ![...hallSel.options].some(o => o.value === n.hall)) hallSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.hall)}">${escapeHtml(n.hall)}</option>`); hallSel.value = n.hall || ""; }
+  document.getElementById("noteTypeSelect").value = n.type;
+  document.getElementById("noteDetailsInput").value = n.details || "";
+  if (dateSel) dateSel.disabled = true;
+  if (perSel) perSel.disabled = true;
+  const btn = document.getElementById("addNoteBtn");
+  btn.textContent = "حفظ التعديل";
+  if (!document.getElementById("cancelNoteEditBtn")) {
+    btn.insertAdjacentHTML("afterend", '<button id="cancelNoteEditBtn" class="secondary-btn" type="button">إلغاء التعديل</button>');
+    document.getElementById("cancelNoteEditBtn").addEventListener("click", () => { resetNoteForm(); setNoteStatus(""); });
+  }
+  setNoteStatus("وضع التعديل: يمكن تغيير النوع والقاعة والتفاصيل.");
+  document.getElementById("noteDetailsInput").focus();
+}
+async function deleteNote(id){
+  const n = committeeNotesCache.find(x => x.id === id);
+  const col = committeeNotesCollection();
+  if (!n || !col) return;
+  const ok = await showConfirmModal("حذف هذا البند من ملاحظات اللجنة؟", "حذف ملاحظة", { yesText: "حذف", noText: "إلغاء" });
+  if (!ok) return;
+  try { await col.doc(id).delete(); if (editingNoteId === id) resetNoteForm(); setNoteStatus("تم حذف البند."); }
+  catch (err) { console.error(err); setNoteStatus("تعذر حذف البند.", true); }
 }
 
 function getEditableRows(){
@@ -3438,32 +3738,71 @@ async function saveEditedRows(){
   logAdminOperation("حفظ تعديلات بيانات الامتحانات", `${cards.length} سجل`);
 }
 
+function sanitizeCell(v){
+  // إزالة محارف التحكم ومحارف تجاوز الاتجاه (bidi override) التي تُستعمل في خداع العرض.
+  return clean(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, "").slice(0, MAX_CELL_LENGTH);
+}
+function validateExcelFile(file){
+  if (!file) return "لم يتم اختيار ملف.";
+  const name = String(file.name || "").toLowerCase();
+  if (!(name.endsWith(".xlsx") || name.endsWith(".xls"))) return "يرجى اختيار ملف Excel بصيغة xlsx أو xls فقط.";
+  if (file.size === 0) return "الملف فارغ.";
+  if (file.size > MAX_EXCEL_BYTES) return `حجم الملف كبير (${(file.size/1048576).toFixed(1)} م.ب)؛ الحد الأقصى ${MAX_EXCEL_BYTES/1048576} م.ب.`;
+  return "";
+}
+// خيارات قراءة آمنة: بلا صيغ ولا HTML ولا أنماط ولا ماكرو، وبسقف للصفوف.
+const XLSX_SAFE_READ_OPTS = { type:"array", cellDates:false, cellFormula:false, cellHTML:false, cellStyles:false, cellNF:false, sheetStubs:false, bookVBA:false, WTF:false, sheetRows: MAX_EXCEL_ROWS + 60 };
+
 function parseExcelEventFile(file, callback){
+  const problem = validateExcelFile(file);
+  if (problem) { alert(problem); return; }
   const reader = new FileReader();
+  reader.onerror = () => alert("تعذر قراءة الملف.");
   reader.onload = event => {
-    const data = new Uint8Array(event.target.result);
-    const wb = XLSX.read(data, { type:"array", cellDates:false });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    const raw = XLSX.utils.sheet_to_json(sheet, { header:1, defval:"", raw:false });
-    const headerRowIndex = raw.findIndex(row => row.includes("رمز المقرر") && row.includes("القاعة"));
-    if (headerRowIndex < 0) return alert("لم يتم العثور على صف العناوين المطلوب.");
-    const headers = raw[headerRowIndex].map(clean);
-    const rows = raw.slice(headerRowIndex + 1).filter(r => r.some(cell => clean(cell))).map(r => {
-      const obj = {}; headers.forEach((h,i)=> obj[h] = clean(r[i])); return obj;
-    });
-    callback(rows);
+    try {
+      const data = new Uint8Array(event.target.result);
+      const wb = XLSX.read(data, XLSX_SAFE_READ_OPTS);
+      if (!wb.SheetNames.length) return alert("الملف لا يحتوي على أوراق.");
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const raw = XLSX.utils.sheet_to_json(sheet, { header:1, defval:"", raw:false, blankrows:false });
+      const headerRowIndex = raw.findIndex(row => Array.isArray(row) && row.map(clean).includes("رمز المقرر") && row.map(clean).includes("القاعة"));
+      if (headerRowIndex < 0) return alert("لم يتم العثور على صف العناوين المطلوب (رمز المقرر، القاعة، ...).");
+      const headers = raw[headerRowIndex].map(clean);
+      const colIndex = {};
+      EXAM_COLUMNS.forEach(c => { colIndex[c] = headers.indexOf(c); });
+      let overLimit = 0;
+      const rows = [];
+      for (const r of raw.slice(headerRowIndex + 1)) {
+        if (!Array.isArray(r) || !r.some(cell => clean(cell))) continue;
+        if (rows.length >= MAX_EXCEL_ROWS) { overLimit++; continue; }
+        // نحتفظ بالأعمدة المعروفة فقط (لا نمرّر أي أعمدة أو أسماء حقول عشوائية إلى قاعدة البيانات).
+        const obj = {};
+        EXAM_COLUMNS.forEach(c => { obj[c] = colIndex[c] >= 0 ? sanitizeCell(r[colIndex[c]]) : ""; });
+        rows.push(obj);
+      }
+      callback(rows, { overLimit, missingColumns: EXAM_COLUMNS.filter(c => colIndex[c] < 0) });
+    } catch (e) {
+      console.error(e);
+      alert("تعذر قراءة ملف Excel. تأكد أنه ملف سليم وغير تالف.");
+    }
   };
   reader.readAsArrayBuffer(file);
 }
 function handleExcelUpload(e){
   const file = e.target.files[0]; if(!file) return;
-  parseExcelEventFile(file, rows => {
+  pendingExcelRows = null;
+  parseExcelEventFile(file, (rows, meta) => {
     pendingExcelRows = rows;
-    pendingExcelFileName = file.name || "ملف Excel";
+    pendingExcelFileName = String(file.name || "ملف Excel").slice(0, 120);
     const exams = rows.map(normalizeExam).filter(x => x.hall && x.date && x.period);
+    const invalid = rows.length - exams.length;
     const summary = document.getElementById("pendingFileSummary");
     if (summary) {
-      summary.textContent = `تم اختيار الملف: ${pendingExcelFileName} — يحتوي على ${toArabicDigits(rows.length)} صف، ${toArabicDigits(unique(exams.map(e=>e.hall)).length)} قاعة، ${toArabicDigits(uniqueExamGroups(exams).length)} مقرر. اضغط «استبدال البيانات الحالية» لاعتماده.`;
+      let text = `تم اختيار الملف: ${pendingExcelFileName} — يحتوي على ${toArabicDigits(rows.length)} صف، ${toArabicDigits(unique(exams.map(e=>e.hall)).length)} قاعة، ${toArabicDigits(uniqueExamGroups(exams).length)} مقرر. اضغط «استبدال البيانات الحالية» لاعتماده.`;
+      if (invalid > 0) text += ` ⚠ ${toArabicDigits(invalid)} صفًا غير مكتمل (قاعة أو تاريخ أو فترة غير صالحة) ولن يظهر في الجدول.`;
+      if (meta && meta.overLimit) text += ` ⚠ تم تجاهل ${toArabicDigits(meta.overLimit)} صفًا لتجاوز الحد الأقصى (${toArabicDigits(MAX_EXCEL_ROWS)}).`;
+      if (meta && meta.missingColumns && meta.missingColumns.length) text += ` ⚠ أعمدة غير موجودة: ${meta.missingColumns.join("، ")}.`;
+      summary.textContent = text;
     }
   });
 }
@@ -3511,26 +3850,6 @@ function uniqueExamGroups(exams){
   });
   return [...map.values()];
 }
-function sectionDigitCount(section){
-  return toArabicDigits(section).replace(/\D/g, "").length;
-}
-function renderTodayHallStudents(todayExams){
-  const box = document.getElementById("todayHallStudents");
-  if (!box) return;
-  const map = new Map();
-  todayExams.forEach(e => map.set(e.hall, (map.get(e.hall) || 0) + (Number(e.students) || 0)));
-  const entries = [...map.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0], "ar", {numeric:true}));
-  if (!entries.length) {
-    box.innerHTML = `<div class="empty-mini-stat">لا توجد اختبارات اليوم</div>`;
-    return;
-  }
-  box.innerHTML = entries.map(([hall, students]) => `
-    <div class="hall-student-row">
-      <span>${escapeHtml(hall)}</span>
-      <strong>${toArabicDigits(students)}</strong>
-    </div>`).join("");
-}
-
 function courseIdentity(e){
   const code = clean(e.courseCode || e["رمز المقرر"] || "");
   if (code) return code.toUpperCase();
@@ -3540,91 +3859,10 @@ function uniqueCourseCount(exams){
   return new Set(exams.map(courseIdentity).filter(Boolean)).size;
 }
 
-function maxExamEndDate(exams){
-  let max = null;
-  exams.forEach(e => {
-    const t = getExamTiming(e);
-    if (t && (!max || t.end > max)) max = t.end;
-  });
-  return max;
-}
-function daysRemainingToLastExam(exams, now = new Date()){
-  const last = maxExamEndDate(exams);
-  if (!last) return "0 يوم";
-  const diff = last.getTime() - now.getTime();
-  if (diff <= 0) return "0 يوم";
-  return `${toArabicDigits(Math.ceil(diff / 86400000))} يوم`;
-}
 function updateStats(message=""){
   updateDataFileInfo();
-  const scopeControl = document.getElementById('adminStatsScopeSelect');
-  const contentBox = document.getElementById('adminStatsContent');
-  const placeholder = document.getElementById('adminStatsPlaceholder');
-  if (scopeControl && (!scopeControl.value || !window.__adminStatsRequested)) {
-    if (contentBox) contentBox.classList.add('hidden');
-    if (placeholder) placeholder.classList.remove('hidden');
-    const statusOnly = document.getElementById("adminStatus");
-    if (statusOnly) statusOnly.textContent = message || "";
-    return;
-  }
-  if (contentBox) contentBox.classList.remove('hidden');
-  if (placeholder) placeholder.classList.add('hidden');
-  const rows = getStoredExams();
-  const allScopedExams = rows.map(normalizeExam).filter(e => e.hall && e.date && e.period);
-  const exams = filterExamsByAdminScope(allScopedExams, 'adminStats');
-  const now = new Date();
-
-  const todayExams = exams.filter(e => isSameDay(combineDateTime(e.date, e.period.startMinutes), now));
-
-  const completedRows = exams.filter(e => { const t = getExamTiming(e); return t && now > t.end; });
-  const runningRows = exams.filter(e => { const t = getExamTiming(e); return t && now >= t.start && now <= t.end; });
-  const remainingRows = exams.filter(e => { const t = getExamTiming(e); return t && now < t.start; });
-
-  const todayCompletedRows = todayExams.filter(e => now > getExamTiming(e).end);
-  const todayRemainingRows = todayExams.filter(e => now < getExamTiming(e).start);
-  const todayRunningRows = todayExams.filter(e => { const t = getExamTiming(e); return now >= t.start && now <= t.end; });
-
-  const courseCount = uniqueCourseCount(exams);
-  const completedCourseCount = uniqueCourseCount(completedRows);
-  const runningCourseCount = uniqueCourseCount(runningRows);
-  const remainingCourseCount = uniqueCourseCount(remainingRows);
-  const todayCourseCount = uniqueCourseCount(todayExams);
-  const todayCompletedCourseCount = uniqueCourseCount(todayCompletedRows);
-  const todayRunningCourseCount = uniqueCourseCount(todayRunningRows);
-  const todayRemainingCourseCount = uniqueCourseCount(todayRemainingRows);
-
-  const sections = exams.map(e => clean(e.section)).filter(Boolean);
-  const cimsSections = sections.filter(sec => sectionDigitCount(sec) === 1);
-  const sisSections = sections.filter(sec => sectionDigitCount(sec) > 1);
-  const todaySections = todayExams.map(e => clean(e.section)).filter(Boolean);
-
-  setStat("statCourses", courseCount);
-  setStat("statCourseTotal", courseCount);
-  setStat("statSections", sections.length);
-  setStat("statCimsSections", cimsSections.length);
-  setStat("statSisSections", sisSections.length);
-  setStat("statHalls", unique(exams.map(e=>e.hall)).length);
-
-  setStat("statCompleted", completedCourseCount);
-  setStat("statRunning", runningCourseCount);
-  setStat("statRemaining", remainingCourseCount);
-
-  setStat("statTodayExams", todayCourseCount);
-  setStat("statTodaySections", todaySections.length);
-  setStat("statTodayHalls", unique(todayExams.map(e=>e.hall)).length);
-  setStat("statTodayStudents", sumStudents(todayExams));
-  setStat("statTodayCompleted", todayCompletedCourseCount);
-  setStat("statTodayRunning", todayRunningCourseCount);
-  setStat("statTodayRemaining", todayRemainingCourseCount);
-  renderTodayHallStudents(todayExams);
-
-  const lastUpdate = document.getElementById("statLastUpdate");
-  if (lastUpdate) lastUpdate.textContent = getLastUpdateText();
-  const days = document.getElementById("statDaysRemaining");
-  if (days) days.textContent = daysRemainingToLastExam(exams, now);
-
-  const status = document.getElementById("adminStatus");
-  if (status) status.textContent = message;
+  if (noteFormReady && sessionCanWriteNotes()) fillNoteDateOptions();
+  if (window.UTASStatsUI) window.UTASStatsUI.onDataChanged(message);
 }
 
 function hasAnyActiveExamNow(){
@@ -3662,37 +3900,58 @@ function showAppPage(){
   if (support) support.classList.toggle("hidden", !isSupport);
   updateTopDate();
   updateCopyright();
-  if (!isAdmin) adminLogout();
-  if (!isSupport) { detachSupportRequestsListener();
-  detachAttendanceReportsListener(); stopSupportWakeMode(); }
+  if (!isAdmin && !isSupport) adminLogout();      // مغادرة الإعدادات = تسجيل خروج المسؤول
+  if (!isSupport) { detachSupportRequestsListener(); detachAttendanceReportsListener(); stopSupportWakeMode(); }
   if (!isAdmin && !isSupport) {
     refreshAllExams();
     if (currentHall) renderHall(currentHall);
     else populateHalls();
   } else if (isSupport) {
-    if (!isSupportLoggedIn()) { location.hash = "admin"; return; }
+    if (cloudAuthReady && !authInitialResolved) return;        // انتظر استعادة الجلسة ثم أعد الاستدعاء
+    if (!supportSessionActive()) { location.hash = "admin"; return; }
     updateSupportStats();
     attachSupportRequestsListener();
-  attachAttendanceReportsListener();
+    attachAttendanceReportsListener();
     startSupportWakeMode();
   } else {
-    const login = document.getElementById("loginPanel");
-    const settings = document.getElementById("settingsPanel");
-    if (sessionStorage.getItem("finalExamTimer.adminLoggedIn") === "true") {
-      if (login) login.classList.add("hidden");
-      if (settings) settings.classList.remove("hidden");
-      setAdminSupportButtonVisible(true);
-      loadAdminsList();
-      resetAdminInactivity();
-    } else {
-      if (login) login.classList.remove("hidden");
-      if (settings) settings.classList.add("hidden");
-      setAdminSupportButtonVisible(false);
-    }
+    applyAdminPanelVisibility();
     populateEditDates();
-    updateStats();
   }
 }
+
+// واجهة محدودة تُسلَّم لوحدة الإحصائيات والتقارير (بدلًا من الاعتماد على متغيرات عامة).
+window.UTASApp = {
+  getExams: () => getAllNormalizedExams(),
+  getAttendanceReports: async () => { const c = attendanceReportsCollection(); if (!c) return []; const snap = await c.get(); return snap.docs.map(d => ({ id:d.id, ...(d.data() || {}) })); },
+  getSupportRequests: async () => { const c = supportRequestsCollection(); if (!c) return []; const snap = await c.get(); return snap.docs.map(d => ({ id:d.id, ...(d.data() || {}) })); },
+  getTerm: () => getDisplayTerm(),
+  getSetting: key => getReportSetting(key),
+  getAttendanceMinutes: () => getAttendanceTimeMinutes(),
+  getLastUpdateText: () => getLastUpdateText(),
+  getLastUpdateMs: () => Number(localStorage.getItem("finalExamTimer.exams.updatedAt") || localStorage.getItem("examTimerData.updatedAt") || 0) || 0,
+  getAdminEmail: () => adminUserEmail,
+  getAdminName: () => adminName,
+  getAdminRole: () => adminRole,
+  getAdminRoleLabel: () => ROLE_LABELS[adminRole] || "",
+  isAdmin: () => sessionCanViewStats(),          // يحقّ له الاطلاع على الإحصائيات والتقارير (مدير/نائب/رئيس/عميد)
+  canManage: () => adminSessionActive(),
+  getCommitteeNotes: async () => {
+    const c = committeeNotesCollection();
+    if (!c || !staffSessionActive()) return [];
+    const snap = await c.get();
+    return snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+  },
+  noteTypeLabel: t => NOTE_TYPES[t] || String(t || ""),
+  noteTypes: () => ({ ...NOTE_TYPES }),
+  touch: () => resetAdminInactivity(),
+  sectionKey: e => sectionExamKey(e),
+  sectionTypeLabel: s => getSectionTypeLabel(s),
+  periodKey: e => periodKeyForExam(e),
+  escapeHtml,
+  toWesternDigits: toArabicDigits,
+  log: (a, d) => logAdminOperation(a, d),
+  toast: (m, ms) => showAppToast(m, ms)
+};
 
 window.addEventListener("beforeunload", () => { try { if (currentHallLockId && navigator.sendBeacon) { /* best effort only */ } } catch {} releaseCurrentHallLock(); });
 
@@ -3702,6 +3961,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initDisplay();
   initAdmin();
   initSupportPage();
+  if (window.UTASStatsUI) window.UTASStatsUI.init(window.UTASApp);
   showAppPage();
   window.addEventListener("hashchange", showAppPage);
 });
