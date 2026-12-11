@@ -1,0 +1,215 @@
+/* =============================================================================
+ *  report-model.js — نموذج التقرير المحايد (مصدر واحد لـ PDF و Excel)
+ *
+ *  يأخذ مخرجات stats-engine ويبني وصفًا بلا تنسيق: مؤشرات، رسوم، جداول (بأعمدة ونوع كل عمود)،
+ *  ملاحظات جودة وتعريفات. بعدها يرسمه report-html.js (PDF) و report-xlsx.js (Excel) بنفس الأرقام تمامًا.
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+  const S = root.UTASStats || (typeof require !== 'undefined' ? require('./stats-engine.js') : null);
+  const M = {};
+
+  /** حدّ أدنى لحجم العيّنة عند الحديث عن «الأعلى/الأدنى» حتى لا تُضلّل نسب صغيرة المقام. */
+  M.MIN_BASE = 30;
+
+  M.PRESETS = {
+    executive: { label: 'تقرير تنفيذي موجز', hint: 'صفحة أو صفحتان: المؤشرات والرسوم والملاحظات', orientation: 'portrait',
+      sections: { summary: 1, charts: 1, notes: 1, method: 1 } },
+    absence: { label: 'تقرير الغياب التفصيلي', hint: 'الغياب حسب اليوم والفترة والقاعة والمقرر مع تفاصيل الشعب', orientation: 'portrait',
+      sections: { summary: 1, charts: 1, byDay: 1, byDayPeriod: 1, byHall: 1, byCourse: 1, absenceDetails: 1, missing: 1, notes: 1, method: 1 } },
+    schedule: { label: 'جدول الامتحانات وإشغال القاعات', hint: 'الجدول الكامل وعدد الجلسات وأقصى إشغال لكل قاعة', orientation: 'landscape',
+      sections: { summary: 1, byDay: 1, byHall: 1, schedule: 1, notes: 1, method: 1 } },
+    support: { label: 'تقرير لجنة الدعم', hint: 'الاستدعاءات وأزمنة الاستجابة وحالات إنهاء الاختبار', orientation: 'portrait',
+      sections: { summary: 1, support: 1, early: 1, notes: 1, method: 1 } },
+    full: { label: 'التقرير الشامل', hint: 'كل الأقسام', orientation: 'landscape',
+      sections: { summary: 1, charts: 1, byDay: 1, byDayPeriod: 1, byPeriod: 1, byHall: 1, byCourse: 1, schedule: 1, absenceDetails: 1, missing: 1, support: 1, early: 1, notes: 1, method: 1 } }
+  };
+  M.SECTION_LABELS = {
+    summary: 'الملخص والمؤشرات', charts: 'الرسوم البيانية', byDay: 'حسب اليوم', byDayPeriod: 'حسب اليوم والفترة', byPeriod: 'حسب الفترة (تجميع)',
+    byHall: 'حسب القاعة', byCourse: 'حسب المقرر', schedule: 'جدول الامتحانات', absenceDetails: 'تفاصيل الغياب بالشعب', missing: 'لجان لم تُرسل تقرير الغياب',
+    support: 'استدعاءات لجنة الدعم', early: 'إنهاء الاختبار المبكر', notes: 'ملاحظات جودة البيانات', method: 'منهجية الحساب'
+  };
+
+  M.DEFINITIONS = [
+    ['اللجنة', 'اجتماع (التاريخ + الفترة + القاعة) واحد؛ تُحتسب مرة واحدة مهما تعدّدت المقررات داخلها.'],
+    ['الشعبة', 'مقرر + رقم شعبة. الشعبة الموزّعة على أكثر من قاعة تُحتسب مرة واحدة في عدّاد الشعب.'],
+    ['الطلبة المسجلون', 'مجموع «عدد الطلاب» في صفوف جدول الامتحانات المعتمد في النظام.'],
+    ['الطلبة المُبلَّغ عنهم', 'طلبة الشعب التي وصل لها تقرير غياب من شاشة القاعة (ولو كان الغياب صفرًا). هي المقام في نسبة الغياب.'],
+    ['نسبة الغياب', 'إجمالي الغياب ÷ الطلبة المُبلَّغ عنهم × 100. لا تتأثر باللجان التي لم تُرسل تقريرها بعد، وتظهر (—) عند غياب البلاغات بدل صفر مضلل.'],
+    ['تغطية الإبلاغ', 'عدد اللجان التي أرسلت تقرير الغياب ÷ عدد اللجان التي حان موعد تسجيل الغياب فيها (بداية الاختبار + مهلة تسجيل الغياب).'],
+    ['زمن الاستجابة', 'الفرق بين لحظة إرسال الاستدعاء ولحظة «تم الاطلاع» من لجنة الدعم؛ يُحسب للاستدعاءات التي تم الرد عليها فقط.'],
+    ['مصدر الغياب', 'تقارير الغياب المُرسلة من شاشات القاعات (الأحدث لكل شعبة)، وبلاغات الغياب القديمة كاحتياط فقط عند غياب التقرير.'],
+    ['الحد التنبيهي', 'نسبة غياب تُميَّز عندها الشعبة أو المقرر في التقرير للمتابعة؛ قابلة للتعديل من إعدادات التقرير.'],
+    ['عبارة «الأعلى/الأدنى»', 'لا تُذكر في الملخص إلا للمجموعات التي لا يقل المقام فيها عن ' + M.MIN_BASE + ' طالبًا، حتى لا تُضلّل النسب صغيرة العيّنة.']
+  ];
+
+  // ---------------------------------------------------------------- وصف الفلتر
+  M.describeScope = function (f, range, ds) {
+    f = f || {};
+    const parts = [];
+    if (f.scope === 'day' && f.day) parts.push(S.fmtDateLong(f.day));
+    else if (f.scope === 'week' && f.week) parts.push(`الأسبوع ${f.week}` + (range && range.from ? ` (من ${S.fmtDate(range.from)} إلى ${S.fmtDate(range.to)})` : ''));
+    else if (f.scope === 'range' && (f.from || f.to)) parts.push(`الفترة من ${f.from ? S.fmtDate(f.from) : 'بداية الامتحانات'} إلى ${f.to ? S.fmtDate(f.to) : 'نهايتها'}`);
+    else parts.push('جميع أيام الامتحانات');
+    if (f.period) parts.push(`الفترة ${f.period}`);
+    if (f.hall) parts.push(`القاعة ${f.hall}`);
+    if (f.course) parts.push(`المقرر «${f.course}»`);
+    if (f.sectionType) parts.push(`شُعب ${f.sectionType}`);
+    return parts.join(' — ');
+  };
+
+  // ---------------------------------------------------------------- جداول
+  const col = (key, label, type, extra) => Object.assign({ key, label, type: type || 'text', align: (type === 'int' || type === 'pct' || type === 'dur' || type === 'time' || type === 'date') ? 'center' : 'right' }, extra || {});
+  const statusText = r => r.status === 'completed' ? 'منتهٍ' : (r.status === 'running' ? 'جارٍ' : 'قادم');
+
+  function table(id, title, note, columns, rows, opts) {
+    return Object.assign({ id, title, note: note || '', columns, rows, totals: null }, opts || {});
+  }
+
+  function absenceCols(extra) {
+    return [
+      col('students', 'الطلبة المسجلون', 'int', { total: 'sum' }),
+      col('studentsReported', 'المُبلَّغ عنهم', 'int', { total: 'sum' }),
+      col('absent', 'الغياب', 'int', { total: 'sum' }),
+      col('absentRate', 'نسبة الغياب', 'pct', { ratio: ['absent', 'studentsReported'], flagRate: true })
+    ].concat(extra || []);
+  }
+
+  M.build = function (computed, meta, options) {
+    options = options || {};
+    const sum = computed.summary;
+    const thr = sum.highAbsenceThreshold;
+    const model = { meta: meta || {}, kpis: [], summaryText: [], charts: [], tables: [], notes: computed.notes || [], definitions: M.DEFINITIONS, threshold: thr, summary: sum };
+
+    // ---- KPI
+    const rate = sum.absentRate;
+    model.kpis = [
+      { id: 'students', label: 'الطلبة المسجلون', value: S.fmtInt(sum.students), sub: `${S.fmtInt(sum.sections)} شعبة · ${S.fmtInt(sum.courses)} مقرر`, num: sum.students },
+      { id: 'absent', label: 'إجمالي الغياب', value: S.fmtInt(sum.absent), sub: `من ${S.fmtInt(sum.studentsReported)} طالب مُبلَّغ عنهم`, num: sum.absent },
+      { id: 'rate', label: 'نسبة الغياب', value: S.fmtPct(rate, 2), sub: rate == null ? 'لا توجد بلاغات بعد' : `الحد التنبيهي ${thr}%`, num: rate, flag: rate != null && rate >= thr, hero: true },
+      { id: 'coverage', label: 'تغطية الإبلاغ', value: S.fmtPct(sum.reportCoverage, 1), sub: `${S.fmtInt(sum.committeesReported)} من ${S.fmtInt(sum.committeesEligible)} لجنة`, num: sum.reportCoverage },
+      { id: 'calls', label: 'استدعاءات الدعم', value: S.fmtInt(sum.callsTotal), sub: sum.callsAcked ? `متوسط الاستجابة ${S.fmtDuration(sum.avgResponseSec)}` : 'لا ردود بعد', num: sum.callsTotal },
+      { id: 'early', label: 'إنهاء الاختبار المبكر', value: S.fmtInt(sum.earlyFinishCount), sub: 'حالة مسجلة', num: sum.earlyFinishCount }
+    ];
+
+    // ---- ملخص نصي (جمل مولّدة من الأرقام نفسها فقط)
+    const T = model.summaryText;
+    if (sum.examRows) {
+      T.push(`نطاق التقرير: الصفوف ${S.fmtInt(sum.examRows)}، المقررات ${S.fmtInt(sum.courses)}، الشعب ${S.fmtInt(sum.sections)}، القاعات ${S.fmtInt(sum.halls)}، الأيام الامتحانية ${S.fmtInt(sum.examDays)}، وإجمالي الطلبة المسجلين ${S.fmtInt(sum.students)} (منهم ${S.fmtInt(sum.studentsCims)} في شعب CIMS و${S.fmtInt(sum.studentsSis)} في شعب SIS).`);
+    } else T.push('لا توجد بيانات امتحانات ضمن نطاق التقرير المحدد.');
+    if (sum.reportedRows) {
+      T.push((sum.absent === 0 ? `لم يُسجَّل أي غياب بين ${S.n('student', sum.studentsReported, true)} وصلت تقارير غيابهم` : `سُجّل غياب ${S.fmtInt(sum.absent)} من الطلبة من أصل ${S.n('student', sum.studentsReported, true)} وصلت تقارير غيابهم`) + `، أي بنسبة غياب ${S.fmtPct(rate, 2)}.` + (rate != null && rate >= thr ? ` وهي أعلى من الحد التنبيهي (${thr}%).` : ''));
+    } else if (sum.examRows) T.push('لم تصل تقارير غياب بعد ضمن هذا النطاق، لذلك لا تُحسب نسبة الغياب.');
+    if (sum.committeesEligible) {
+      T.push(`بلغت تغطية الإبلاغ ${S.fmtPct(sum.reportCoverage, 1)}؛ إذ أرسلت ${S.fmtInt(sum.committeesReported)} من أصل ${S.n('committee', sum.committeesEligible, true)} حان موعد تسجيل الغياب فيها` + (sum.committeesMissing ? `، وتبقّت ${S.n('committee', sum.committeesMissing)} دون تقرير.` : '.'));
+    }
+    const pick = (arr) => {
+      const ok = arr.filter(x => x.studentsReported >= M.MIN_BASE && x.absentRate != null);
+      if (ok.length < 2) return null;
+      return ok.slice().sort((a, b) => b.absentRate - a.absentRate)[0];
+    };
+    const topDay = pick(computed.byDay), topHall = pick(computed.byHall);
+    if (topDay) T.push(`أعلى نسبة غياب يومية كانت في ${S.fmtDateLong(topDay.date)} بنسبة ${S.fmtPct(topDay.absentRate, 2)} (${S.fmtInt(topDay.absent)} من ${S.fmtInt(topDay.studentsReported)}).`);
+    if (topHall) T.push(`وأعلى القاعات نسبة غياب القاعة ${topHall.hall} بنسبة ${S.fmtPct(topHall.absentRate, 2)} (${S.fmtInt(topHall.absent)} من ${S.fmtInt(topHall.studentsReported)}).`);
+    const flagged = computed.byCourse.filter(c => c.flagged && c.studentsReported >= 1);
+    if (flagged.length) T.push(`عدد المقررات التي تجاوزت نسبة الغياب فيها الحد التنبيهي (${thr}%) هو ${S.fmtInt(flagged.length)}؛ وتُفصَّل في جدول المقررات.`);
+    if (sum.callsTotal) T.push(`بلغ عدد استدعاءات لجنة الدعم ${S.fmtInt(sum.callsTotal)}؛ تم الاطلاع على ${S.fmtInt(sum.callsAcked)} منها` + (sum.callsAcked ? ` بمتوسط زمن استجابة ${S.fmtDuration(sum.avgResponseSec)} (الوسيط ${S.fmtDuration(sum.medianResponseSec)}).` : '.'));
+    if (sum.earlyFinishCount) T.push(`سُجّلت ${S.n('caseN', sum.earlyFinishCount)} لإنهاء اختبار مبكر.`);
+
+    // ---- الرسوم
+    const rateRow = (label, x) => ({ label, value: x.absentRate, valueText: x.absentRate == null ? '—' : S.fmtPct(x.absentRate, 2), flagged: x.absentRate != null && x.absentRate >= thr, tip: `${S.fmtInt(x.absent)} من ${S.fmtInt(x.studentsReported)} طالبًا` });
+    model.charts.push({ id: 'dayRate', kind: 'hbar', title: 'نسبة الغياب حسب اليوم', subtitle: 'الغياب ÷ الطلبة المُبلَّغ عنهم', rows: computed.byDay.map(d => rateRow(`${d.day} ${S.fmtDate(d.date)}`, d)), ref: { value: thr, label: `الحد التنبيهي ${thr}%` } });
+    model.charts.push({ id: 'periodRate', kind: 'hbar', title: 'نسبة الغياب حسب الفترة', subtitle: 'تجميع كل الأيام ضمن النطاق', rows: computed.byPeriod.map(p => Object.assign(rateRow(p.period, p), { ltr: true })), ref: { value: thr, label: `الحد التنبيهي ${thr}%` } });
+    const hallsRanked = computed.byHall.filter(h => h.studentsReported > 0).slice().sort((a, b) => (b.absentRate || 0) - (a.absentRate || 0));
+    model.charts.push({ id: 'hallRate', kind: 'hbar', title: 'نسبة الغياب حسب القاعة', subtitle: hallsRanked.length > 12 ? `أعلى 12 قاعة من أصل ${hallsRanked.length}` : 'مرتبة تنازليًا', rows: hallsRanked.slice(0, 12).map(h => rateRow(h.hall, h)), ref: { value: thr, label: `الحد التنبيهي ${thr}%` } });
+    const stRows = computed.bySectionType.filter(x => x.studentsReported > 0);
+    if (stRows.length) model.charts.push({ id: 'typeRate', kind: 'hbar', title: 'نسبة الغياب حسب نوع الشعبة', subtitle: 'CIMS: شعبة بخانة واحدة · SIS: شعبة بأكثر من خانة', rows: stRows.map(x => rateRow(x.type, x)), ref: { value: thr, label: `الحد التنبيهي ${thr}%` } });
+    if (sum.studentsReported > 0) {
+      model.charts.push({ id: 'split', kind: 'split', title: 'الحضور والغياب', subtitle: `من ${S.fmtInt(sum.studentsReported)} طالبًا مُبلَّغًا عنهم`,
+        parts: [{ label: 'حاضرون', value: sum.studentsReported - sum.absent, tone: 'blue' }, { label: 'غائبون', value: sum.absent, tone: 'orange' }] });
+    }
+
+    // ---- جداول
+    const T_ = model.tables;
+    T_.push(table('byDay', 'الغياب حسب اليوم', '', [
+      col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('committees', 'اللجان', 'int', { total: 'sum' }), col('sections', 'الشعب', 'int', { total: 'sum' })
+    ].concat(absenceCols([col('calls', 'الاستدعاءات', 'int', { total: 'sum' }), col('early', 'إنهاء مبكر', 'int', { total: 'sum' })])), computed.byDay));
+    T_.push(table('byDayPeriod', 'الغياب حسب اليوم والفترة', '', [
+      col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('period', 'الفترة', 'text', { ltr: true }), col('halls', 'القاعات', 'int'), col('committees', 'اللجان', 'int', { total: 'sum' })
+    ].concat(absenceCols()), computed.byDayPeriod));
+    T_.push(table('byPeriod', 'الغياب حسب الفترة (تجميع)', 'تجميع نفس الفترة عبر كل الأيام ضمن النطاق.', [
+      col('period', 'الفترة', 'text', { ltr: true }), col('slots', 'عدد الأيام', 'int'), col('committees', 'اللجان', 'int', { total: 'sum' })
+    ].concat(absenceCols()), computed.byPeriod));
+    T_.push(table('byHall', 'القاعات: الإشغال والغياب', 'الجلسة = لجنة (تاريخ + فترة) في القاعة. أقصى إشغال = أكبر عدد طلبة في جلسة واحدة.', [
+      col('hall', 'القاعة'), col('sittings', 'عدد الجلسات', 'int', { total: 'sum' }), col('maxSitting', 'أقصى إشغال', 'int')
+    ].concat(absenceCols()), computed.byHall));
+    T_.push(table('byCourse', 'الغياب حسب المقرر', `المقررات المظلّلة تجاوزت الحد التنبيهي (${thr}%).`, [
+      col('courseCode', 'الرمز', 'text', { ltr: true }), col('courseName', 'اسم المقرر', 'text', { wide: true }), col('sections', 'الشعب', 'int', { total: 'sum' })
+    ].concat(absenceCols([col('flag', 'تنبيه', 'text', { align: 'center' })])), computed.byCourse.map(c => Object.assign({}, c, { flag: c.flagged ? 'مرتفع' : '' })), { rowFlag: r => r.flagged }));
+    T_.push(table('schedule', 'جدول الامتحانات', '', [
+      col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('hall', 'القاعة'),
+      col('courseCode', 'الرمز', 'text', { ltr: true }), col('courseName', 'اسم المقرر', 'text', { wide: true }), col('sectionLabel', 'الشعبة', 'text', { ltr: true }),
+      col('students', 'الطلبة', 'int', { total: 'sum' }), col('statusText', 'الحالة', 'text', { align: 'center' })
+    ], computed.schedule.map(r => Object.assign({}, r, { statusText: statusText(r) }))));
+    T_.push(table('absenceDetails', 'تفاصيل الغياب بالشعب', 'الشعب التي وصل تقرير غيابها، مرتبة من الأعلى غيابًا.', [
+      col('date', 'التاريخ', 'date'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('hall', 'القاعة'),
+      col('courseCode', 'الرمز', 'text', { ltr: true }), col('courseName', 'اسم المقرر', 'text', { wide: true }), col('sectionLabel', 'الشعبة', 'text', { ltr: true }),
+      col('students', 'المسجلون', 'int', { total: 'sum' }), col('absent', 'الغياب', 'int', { total: 'sum' }),
+      col('absentRate', 'النسبة', 'pct', { ratio: ['absent', 'students'], flagRate: true }), col('reportTime', 'وقت الإرسال', 'text', { align: 'center', ltr: true })
+    ], computed.absenceDetails.map(r => Object.assign({}, r, { studentsReported: r.students, absentRate: S.pct(r.absent || 0, r.students), reportTime: r.reportAt ? S.fmtDate(S.localDateStr(r.reportAt)) + ' ' + S.fmtTime(r.reportAt) : '' })), { rowFlag: r => r.absentRate != null && r.absentRate >= thr }));
+    const missing = computed.committees.filter(c => c.eligible && !c.reported);
+    T_.push(table('missing', 'لجان حان موعد تسجيل الغياب فيها ولم تُرسل تقريرًا', 'تُستثنى من نسب الغياب حتى يصل تقريرها.', [
+      col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('hall', 'القاعة'),
+      col('courses', 'المقررات', 'text', { wide: true }), col('students', 'الطلبة', 'int', { total: 'sum' })
+    ], missing.map(c => ({ date: c.date, day: c.day, periodKey: c.periodKey, hall: c.hall, students: c.students, courses: [...new Set(c.rows.map(r => r.courseCode))].join('، ') }))));
+    T_.push(table('supportByType', 'الاستدعاءات حسب النوع', '', [
+      col('type', 'نوع الاستدعاء'), col('count', 'العدد', 'int', { total: 'sum' }), col('acked', 'تم الاطلاع', 'int', { total: 'sum' }), col('avgResponseSec', 'متوسط الاستجابة', 'dur')
+    ], computed.callsByType, { section: 'support' }));
+    T_.push(table('supportCalls', 'سجل الاستدعاءات', '', [
+      col('date', 'التاريخ', 'date'), col('time', 'الوقت', 'time', { ltr: true }), col('hall', 'القاعة'), col('type', 'النوع'),
+      col('detail', 'التفاصيل', 'text', { wide: true }), col('ackText', 'الحالة', 'text', { align: 'center' }), col('responseSec', 'زمن الاستجابة', 'dur')
+    ], computed.calls.map(c => Object.assign({}, c, { detail: [c.courseName, c.teacherReason || c.message].filter(Boolean).join(' — '), ackText: c.acknowledged ? 'تم الاطلاع' : 'بانتظار الاطلاع' })), { section: 'support' }));
+    T_.push(table('early', 'حالات إنهاء الاختبار المبكر', '', [
+      col('date', 'التاريخ', 'date'), col('time', 'الوقت', 'time', { ltr: true }), col('hall', 'القاعة'), col('courseCode', 'الرمز', 'text', { ltr: true }), col('courseName', 'اسم المقرر', 'text', { wide: true }), col('sectionLabel', 'الشعبة', 'text', { ltr: true })
+    ], computed.early.map(c => Object.assign({}, c, { sectionLabel: S.sectionLabel(c.section) })), { section: 'early' }));
+
+    T_.forEach(t => { if (!t.section) t.section = t.id; });
+    // مجاميع
+    T_.forEach(t => {
+      const needs = t.columns.some(c => c.total);
+      if (!needs || !t.rows.length) return;
+      const tot = {};
+      t.columns.forEach(c => { if (c.total === 'sum') tot[c.key] = t.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0); });
+      t.columns.forEach(c => { if (c.ratio) tot[c.key] = S.pct(tot[c.ratio[0]] || 0, tot[c.ratio[1]] || 0); });
+      // الجداول التي تجمع الشعب/اللجان عبر مجموعات متداخلة: لا نعرض مجموعًا مضلّلًا للشعب
+      if (t.id === 'byCourse' || t.id === 'byHall' || t.id === 'byDay') { /* المجاميع تُجمع صفوفًا كما هي */ }
+      t.totals = tot;
+    });
+    // الشعب في جداول (يوم/قاعة) قد تتكرر عبر الأيام؛ نستبدل مجموع عمود الشعب بالعدد الفريد من الملخص حيث يلزم
+    const byDayT = T_.find(t => t.id === 'byDay'); if (byDayT && byDayT.totals) { byDayT.totals.sections = sum.sections; byDayT.totals.committees = sum.committees; }
+    const byCourseT = T_.find(t => t.id === 'byCourse'); if (byCourseT && byCourseT.totals) byCourseT.totals.sections = sum.sections;
+    const byHallT = T_.find(t => t.id === 'byHall'); if (byHallT && byHallT.totals) byHallT.totals.sittings = sum.committees;
+    const byDPT = T_.find(t => t.id === 'byDayPeriod'); if (byDPT && byDPT.totals) byDPT.totals.committees = sum.committees;
+    const byPT = T_.find(t => t.id === 'byPeriod'); if (byPT && byPT.totals) byPT.totals.committees = sum.committees;
+
+    // ---- أقسام مفعّلة
+    model.sectionsOn = Object.assign({}, options.sections || {});
+    model.orientation = options.orientation || 'portrait';
+    model.title = options.title || 'تقرير الامتحانات النهائية';
+    return model;
+  };
+
+  /** أي الجداول يُعرض لقسم معيّن */
+  M.tablesFor = function (model, sectionKey) {
+    return model.tables.filter(t => t.section === sectionKey && t.rows.length);
+  };
+
+  M.fingerprintOf = function (computed, filters) {
+    const s = computed.summary;
+    return S.fingerprint(JSON.stringify([s.examRows, s.students, s.studentsReported, s.absent, s.committeesEligible, s.committeesReported, s.callsTotal, s.callsAcked, s.earlyFinishCount, filters || {},
+      computed.schedule.map(r => r.key + ':' + (r.absent == null ? '-' : r.absent)).join(';')]));
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = M;
+  else root.UTASReportModel = M;
+})(typeof window !== 'undefined' ? window : globalThis);

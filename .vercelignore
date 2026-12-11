@@ -1,0 +1,8 @@
+# ملفات لا تُنشر على Vercel (تبقى في GitHub)
+tests/
+docs/
+_preview/
+*.md
+firestore.rules
+firebase.json
+.firebaserc
