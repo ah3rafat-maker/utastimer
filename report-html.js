@@ -14,11 +14,27 @@
   const S = root.UTASStats || (typeof require !== 'undefined' ? require('./stats-engine.js') : null);
   const M = root.UTASReportModel || (typeof require !== 'undefined' ? require('./report-model.js') : null);
   const H = {};
+  // نسخة CSS معكوسة للغة اليسار-لليمين (الإنجليزية): تبديل كل الخصائص الفيزيائية
+  const mirror = c => c
+    .replace(/direction:rtl/g, 'direction:ltr')
+    .replace(/(margin|padding|border)-(left|right)/g, (m, a, b) => `${a}-${b === 'left' ? 'right' : 'left'}`)
+    .replace(/border-(top|bottom)-(left|right)-radius/g, (m, a, b) => `border-${a}-${b === 'left' ? 'right' : 'left'}-radius`)
+    .replace(/text-align:(left|right)/g, (m, a) => `text-align:${a === 'left' ? 'right' : 'left'}`)
+    .replace(/([;{\s])(left|right):/g, (m, p0, a) => `${p0}${a === 'left' ? 'right' : 'left'}:`)
+    .replace(/to left/g, 'to right')
+    .replace(/border-radius:1\.1mm 0 0 1\.1mm/g, 'border-radius:0 1.1mm 1.1mm 0');
 
   const esc = v => String(v == null ? '' : v).replace(/[&<>"'`]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]));
   const ltr = v => `<span class="ltr">${esc(v)}</span>`;
   /** يهرّب النص ثم يعزل النطاقات الرقمية (2026 - 2027 / 13/12/2026 – 17/12/2026) لتبقى بترتيبها الصحيح داخل سياق عربي. */
   const rich = v => esc(v).replace(/(\d{1,4}(?:\/\d{1,2}){0,2}\s*[-–]\s*\d{1,4}(?:\/\d{1,2}){0,2}(?:\/\d{2,4})?)/g, '<span class="ltr">$1</span>');
+
+  // ترويسة الصفحة تبقى بتخطيطها العربي في الإنجليزية: الشعار على اليمين ورقم التقرير على اليسار (النصوص نفسها من اليسار إلى اليمين)
+  const EN_HEAD_CSS = `
+.run-head{direction:rtl}
+.run-head:after{right:0;left:auto}
+.run-head .rt{direction:ltr}
+.run-head .rn{text-align:left;direction:ltr;justify-self:end}`;
 
   H.BRAND = { blue: '#3959A8', indigo: '#29338E', orange: '#E66925', orangeBrand: '#F68921', teal: '#12A090' };
 
@@ -186,6 +202,7 @@ table.defs-t tr{break-inside:avoid}
 
   function renderHBar(ch) {
     if (!ch.rows.length) return '';
+    const SIDE = (root.UTASI18N && root.UTASI18N.lang() === 'en') ? 'left' : 'right';   // جهة بداية الأشرطة (تتبدّل في الإنجليزية)
     const vals = ch.rows.map(r => r.value).filter(v => v != null);
     const maxVal = vals.length ? Math.max.apply(null, vals) : 0;
     const need = Math.max(ch.ref ? ch.ref.value * 1.15 : 0, maxVal * 1.22, 3);
@@ -194,9 +211,9 @@ table.defs-t tr{break-inside:avoid}
     let rows = '';
     ch.rows.forEach(r => {
       const w = r.value == null ? 0 : Math.max(0, Math.min(100, (r.value / max) * 100));
-      const refLine = ch.ref && ch.ref.value <= max ? `<i class="ref" style="right:${(ch.ref.value / max) * 100}%"></i>` : '';
-      const bar = r.value == null ? `<span class="val" style="right:2mm;color:#5B6472">—</span>`
-        : `<div class="fill${r.flagged ? ' o' : ''}" style="width:${w}%"></div><span class="val" style="right:calc(${w}% + 1.6mm)">${r.flagged ? '▲ ' : ''}${esc(r.valueText)}</span>`;
+      const refLine = ch.ref && ch.ref.value <= max ? `<i class="ref" style="${SIDE}:${(ch.ref.value / max) * 100}%"></i>` : '';
+      const bar = r.value == null ? `<span class="val" style="${SIDE}:2mm;color:#5B6472">—</span>`
+        : `<div class="fill${r.flagged ? ' o' : ''}" style="width:${w}%"></div><span class="val" style="${SIDE}:calc(${w}% + 1.6mm)">${r.flagged ? '▲ ' : ''}${esc(r.valueText)}</span>`;
       rows += `<div class="lab"><span>${r.ltr ? ltr(r.label) : esc(r.label)}</span></div><div class="trk" style="background-size:${100 / sc.k}% 100%">${refLine}${bar}</div>`;
     });
     const ticks = Array.from({ length: sc.k + 1 }, (_, i) => `<span>${esc(String(+(sc.step * i).toFixed(1)))}%</span>`).join('');
@@ -241,6 +258,7 @@ table.defs-t tr{break-inside:avoid}
     const orientation = model.orientation || 'portrait';
     const logo = `${base}assets/logo.png`;
     const COMMITTEE = 'لجنة دعم ومراقبة الامتحانات';
+    const en = model.lang === 'en';
 
     // ترويسة كل صفحة: الشعار + (لجنة دعم ومراقبة الامتحانات / عنوان التقرير) في الوسط + رقم التقرير. بلا اسم كلية أو جامعة.
     const head = `<header class="run-head"><img src="${esc(logo)}" alt="الشعار"><div class="rt"><span class="rt1">${esc(COMMITTEE)}</span><span class="rt2">${esc(model.title)}</span></div><div class="rn">${esc(m.reportNo || '')}<br>${esc(m.generatedAt || '')}</div></header>`;
@@ -289,7 +307,8 @@ table.defs-t tr{break-inside:avoid}
     const sign = Array.isArray(m.signers) ? m.signers : [];
     if (sign.length) blocks.push(`<section class="blk"><div class="sign">${sign.map(x => `<div class="box"><div class="role">${esc(x.role)}</div><div class="nm">${x.name ? nameHtml(x.name) : ''}</div><div class="tt">${esc(x.title || '')}</div><div class="ln"><span>التوقيع</span><span>التاريخ</span></div></div>`).join('')}</div></section>`);
 
-    const doc = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(model.title)} — ${esc(m.reportNo || '')}</title><style>${css(base, orientation)}</style></head><body class="${esc(orientation)}"><div id="tplHead" hidden>${head}</div><div id="tplFoot" hidden>${foot}</div><div id="src">${blocks.join('')}</div><div id="pages" class="pages"></div></body></html>`;
+    let doc = `<!doctype html><html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(model.title)} — ${esc(m.reportNo || '')}</title><style>${en ? mirror(css(base, orientation)) + EN_HEAD_CSS : css(base, orientation)}</style></head><body class="${esc(orientation)}"><div id="tplHead" hidden>${head}</div><div id="tplFoot" hidden>${foot}</div><div id="src">${blocks.join('')}</div><div id="pages" class="pages"></div></body></html>`;
+    if (en && root.UTASI18N) doc = root.UTASI18N.html(doc);
     return doc;
   };
 

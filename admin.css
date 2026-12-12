@@ -195,7 +195,7 @@
   border: 1px solid #C3CEDC; border-radius: var(--a-radius); background: #fff; color: #0F172A;
   font-family: inherit; font-size: 15px; font-weight: 600; text-align: left; direction: ltr;
 }
-#adminPage .login-card input::placeholder { text-align: right; direction: rtl; }
+#adminPage .login-card input::placeholder { text-align: right; direction: var(--dir,rtl); }
 #adminPage .login-card .primary-btn,
 #adminPage .login-card .google-login-btn { height: 46px !important; min-height: 46px !important; width: 100%; padding: 0 16px !important; margin: 0 !important; border-radius: var(--a-radius) !important; font-size: 15px !important; font-weight: 700 !important; display: inline-flex; align-items: center; justify-content: center; background: var(--a-navy); color: #fff; border: 1px solid var(--a-navy); cursor: pointer; }
 #adminPage .login-card .primary-btn:hover { background: #0A2756; }

@@ -220,7 +220,7 @@ async function renderOperationLog(){
   }
   if (!rows.length) { try { rows = JSON.parse(localStorage.getItem(STORE_KEYS.operationLog) || "[]"); } catch { rows = []; } }
   const body = rows.map(r => {
-    const d = r.atMs ? new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", { dateStyle:"short", timeStyle:"short" }).format(new Date(Number(r.atMs))) : "";
+    const d = r.atMs ? new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), { dateStyle:"short", timeStyle:"short" }).format(new Date(Number(r.atMs))) : "";
     return `<tr><td>${escapeHtml(toArabicDigits(d))}</td><td>${escapeHtml(r.user||"")}</td><td>${escapeHtml(r.action||"")}</td><td>${escapeHtml(r.details||"")}</td></tr>`;
   }).join("");
   box.innerHTML = `<table class="support-hall-table"><thead><tr><th>التاريخ</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${body || '<tr><td colspan="4">لا توجد عمليات مسجلة بعد.</td></tr>'}</tbody></table>`;
@@ -650,6 +650,7 @@ function pad(n){ return String(n).padStart(2,"0"); }
 function clean(v){ return String(v ?? "").trim(); }
 function toNumber(v){ const n = Number(String(v ?? "0").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))); return Number.isFinite(n) ? n : 0; }
 function unique(arr){ return [...new Set(arr.filter(Boolean))]; }
+function LOC(tag){ return (window.UTASI18N && window.UTASI18N.intl) ? window.UTASI18N.intl(tag) : tag; }
 function toArabicDigits(value){
   // Display western Arabic numerals (0-9), not Eastern Arabic/Indic numerals.
   return String(value)
@@ -730,7 +731,7 @@ function getLastUpdateText(){
   if (!stamp) return "غير محدد";
   const d = new Date(Number(stamp));
   if (Number.isNaN(d.getTime())) return "غير محدد";
-  return toArabicDigits(new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", {year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit"}).format(d));
+  return toArabicDigits(new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), {year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit"}).format(d));
 }
 function updateDataFileInfo(){
   const nameEl = document.getElementById("currentFileName");
@@ -763,10 +764,10 @@ function clearExamStorage(){
 
 
 function formatTopDate(date = new Date()){
-  const greg = new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", { weekday:"long", year:"numeric", month:"long", day:"numeric" }).format(date);
+  const greg = new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), { weekday:"long", year:"numeric", month:"long", day:"numeric" }).format(date);
   let hijri = "";
-  try { hijri = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-islamic-umalqura", { day:"numeric", month:"long", year:"numeric" }).format(date); }
-  catch { hijri = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-islamic", { day:"numeric", month:"long", year:"numeric" }).format(date); }
+  try { hijri = new Intl.DateTimeFormat(LOC("ar-SA-u-nu-latn-ca-islamic-umalqura"), { day:"numeric", month:"long", year:"numeric" }).format(date); }
+  catch { hijri = new Intl.DateTimeFormat(LOC("ar-SA-u-nu-latn-ca-islamic"), { day:"numeric", month:"long", year:"numeric" }).format(date); }
   return `${toArabicDigits(greg)}<br>${toArabicDigits(hijri)}`;
 }
 function updateTopDate(){
@@ -1034,7 +1035,7 @@ function getAvailableHalls(){
 function getExamStart(exam){ return combineDateTime(exam.date, exam.period.startMinutes); }
 function getExamEnd(exam){ return combineDateTime(exam.date, exam.period.endMinutes); }
 function formatShortDateTime(date){
-  const day = new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", { weekday:"long" }).format(date);
+  const day = new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), { weekday:"long" }).format(date);
   const d = `${pad(date.getDate())} / ${pad(date.getMonth()+1)} / ${date.getFullYear()}`;
   const t = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   return { day: toArabicDigits(day), date: toArabicDigits(d), time: toArabicDigits(t) };
@@ -1220,7 +1221,7 @@ function setSupportRequestContentStep(step, data={}){
     </div>`;
   } else if (step === "course") {
     const courses = groupCourses(activePeriodExams);
-    box.innerHTML = `<p class="support-question">اختر المقرر المطلوب استدعاء مدرسه</p><div class="support-options-grid">${courses.map(c => `<button class="secondary-btn" data-course-code="${escapeHtml(c.courseCode)}" data-course-name="${escapeHtml(c.courseName)}" type="button">${escapeHtml(c.courseName)}<br><small>${escapeHtml(c.courseCode)}</small></button>`).join("")}</div>`;
+    box.innerHTML = `<p class="support-question">اختر المقرر المطلوب استدعاء مدرسه</p><div class="support-options-grid">${courses.map(c => `<button class="secondary-btn" data-course-code="${escapeHtml(c.courseCode)}" data-course-name="${escapeHtml(c.courseName)}" type="button">${dataHtml(c.courseName)}<br><small>${escapeHtml(c.courseCode)}</small></button>`).join("")}</div>`;
   } else if (step === "teacherReason") {
     box.innerHTML = `<p class="support-question">اختر سبب استدعاء مدرس المقرر</p><div class="support-options-grid"><button data-teacher-reason="التعرف على طالب" class="secondary-btn" type="button">التعرف على طالب</button><button data-teacher-reason="استفسار متعلق بالامتحان" class="secondary-btn" type="button">استفسار متعلق بالامتحان</button></div>`;
   } else if (step === "gender") {
@@ -1360,7 +1361,7 @@ function stopHallSupportAcks(){
 }
 function supportRequestHtml(id, req){
   const label = buildSupportRequestLabel(req);
-  const time = req.createdAtMs ? new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", { hour:"2-digit", minute:"2-digit" }).format(new Date(req.createdAtMs)) : "";
+  const time = req.createdAtMs ? new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), { hour:"2-digit", minute:"2-digit" }).format(new Date(req.createdAtMs)) : "";
   return `<article class="support-notification ${req.acknowledged ? 'is-acknowledged' : ''} ${req.kind === 'absence' ? 'is-absence' : ''} ${req.kind === 'earlyFinish' ? 'is-early-finish' : ''}">
     <div><strong>قاعة ${escapeHtml(req.hall || "")}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(toArabicDigits(time))} — ${escapeHtml(req.periodText || "")}</small></div>
     ${req.acknowledged ? '<span class="received-badge">تم الاستلام</span>' : `<button type="button" class="ack-btn" data-ack-id="${escapeHtml(id)}" title="استلام">✓</button>`}
@@ -1607,9 +1608,9 @@ function renderSupportHallTable(exams){
     const count = hallCounts.get(e.hall) || 1;
     const seen = hallSeen.get(e.hall) || 0;
     hallSeen.set(e.hall, seen + 1);
-    const hallCell = seen === 0 ? `<td class="support-hall-merged" rowspan="${count}">${escapeHtml(e.hall)}</td>` : "";
+    const hallCell = seen === 0 ? `<td class="support-hall-merged" rowspan="${count}">${dataHtml(e.hall)}</td>` : "";
     return `<tr>${hallCell}
-      <td>${escapeHtml(e.courseName)}</td>
+      <td>${dataHtml(e.courseName)}</td>
       <td>${escapeHtml(e.courseCode)}</td>
       <td>${escapeHtml(getSectionTypeLabel(e.section))}</td>
       <td>${toArabicDigits(e.students)}</td>
@@ -1707,7 +1708,7 @@ function renderAttendanceModalRows(){
   const box = document.getElementById("attendanceRows");
   if (!box) return;
   const rows = activePeriodExams.map(e => `<tr data-exam-key="${escapeHtml(sectionExamKey(e))}">
-    <td>${escapeHtml(e.courseName)}</td><td>${escapeHtml(e.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(e.section))}</td>
+    <td>${dataHtml(e.courseName)}</td><td>${escapeHtml(e.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(e.section))}</td>
     <td><input type="number" min="0" max="${escapeHtml(e.students)}" step="1" value="0" data-absence-input="1" data-max-students="${escapeHtml(e.students)}" /></td>
   </tr>`).join("");
   box.innerHTML = `<table class="attendance-table"><thead><tr><th>اسم المقرر</th><th>كود المقرر</th><th>الشعبة</th><th>عدد الغياب</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -1829,7 +1830,7 @@ function openEarlyFinishModal(){
   earlyFinishDraft = null;
   confirm.classList.add("hidden");
   options.classList.remove("hidden");
-  options.innerHTML = activePeriodExams.map(e => `<button type="button" class="secondary-btn" data-finish-key="${escapeHtml(sectionExamKey(e))}">${escapeHtml(e.courseName)}<br><small>${escapeHtml(e.courseCode)} — ${escapeHtml(getSectionTypeLabel(e.section))}</small></button>`).join("");
+  options.innerHTML = activePeriodExams.map(e => `<button type="button" class="secondary-btn" data-finish-key="${escapeHtml(sectionExamKey(e))}">${dataHtml(e.courseName)}<br><small>${escapeHtml(e.courseCode)} — ${escapeHtml(getSectionTypeLabel(e.section))}</small></button>`).join("");
   modal.classList.remove("hidden");
 }
 function closeEarlyFinishModal(){
@@ -2116,7 +2117,7 @@ function renderHallLocksList(docs){
     .filter(r => r && r.hall && !r.forceClose)
     .sort((a,b)=>String(a.hall||"").localeCompare(String(b.hall||""),'ar',{numeric:true}));
   if (!rows.length) { box.innerHTML = '<p class="soft-note">لا توجد قاعات مفتوحة حاليًا.</p>'; return; }
-  box.innerHTML = `<table class="admin-locks-table"><thead><tr><th>القاعة</th><th>الفترة</th><th>وقت الفتح</th><th>إجراء</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${escapeHtml(r.hall||"")}</td><td>${escapeHtml(r.periodText||"")}</td><td>${r.openedAtMs ? escapeHtml(toArabicDigits(new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", {hour:"2-digit",minute:"2-digit"}).format(new Date(r.openedAtMs)))) : ""}</td><td><button class="danger-btn small-danger" data-release-lock="${escapeHtml(r.id)}" data-release-hall="${escapeHtml(r.hall||"")}" type="button">تحرير القاعة</button></td></tr>`).join("")}</tbody></table>`;
+  box.innerHTML = `<table class="admin-locks-table"><thead><tr><th>القاعة</th><th>الفترة</th><th>وقت الفتح</th><th>إجراء</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${escapeHtml(r.hall||"")}</td><td>${escapeHtml(r.periodText||"")}</td><td>${r.openedAtMs ? escapeHtml(toArabicDigits(new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), {hour:"2-digit",minute:"2-digit"}).format(new Date(r.openedAtMs)))) : ""}</td><td><button class="danger-btn small-danger" data-release-lock="${escapeHtml(r.id)}" data-release-hall="${escapeHtml(r.hall||"")}" type="button">تحرير القاعة</button></td></tr>`).join("")}</tbody></table>`;
   box.querySelectorAll("[data-release-lock]").forEach(btn => btn.addEventListener("click", async () => {
     const ok = await showConfirmModal("هل تريد تحرير هذه القاعة والسماح بفتحها من جهاز آخر؟", "تحرير القاعة");
     if (!ok || !hallLocksCollection()) return;
@@ -2206,7 +2207,7 @@ async function renderHall(hall){
       <div class="course-info">
         <div class="info-row">
           <span class="info-label">اسم المقرر:</span>
-          <span class="info-value course-name">${escapeHtml(course.courseName)}</span>
+          <span class="info-value course-name">${dataHtml(course.courseName)}</span>
         </div>
         <div class="info-row">
           <span class="info-label">كود المقرر:</span>
@@ -2243,6 +2244,7 @@ async function renderHall(hall){
   updateSupportCallButtonVisibility();
   watchHallSupportAcks();
 }
+function dataHtml(s){ return String(s) === OWNER_NAME ? escapeHtml(s) : `<span data-no-i18n>${escapeHtml(s)}</span>`; }   // اسم المالك له ترجمة ثابتة؛ بقية الأسماء والمقررات تبقى كما أُدخلت
 function escapeHtml(s){ return String(s ?? "").replace(/[&<>"'`]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;","`":"&#96;"}[c])); }
 
 function showConfirmModal(message, title="تأكيد", options={}){
@@ -2260,7 +2262,26 @@ function showConfirmModal(message, title="تأكيد", options={}){
   msgEl.textContent = message;
   yesBtn.textContent = options.yesText || "نعم";
   noBtn.textContent = options.noText || "لا";
+  // كلمة تأكيد تُكتب داخل النافذة (بديل prompt المتصفح الذي قد يحجبه المتصفح بعد تكرار النوافذ)
+  let typeInput = document.getElementById("confirmModalInput");
+  const typeWord = options.typeWord ? String(options.typeWord) : "";
+  if (typeWord && !typeInput) {
+    typeInput = document.createElement("input");
+    typeInput.id = "confirmModalInput"; typeInput.type = "text"; typeInput.autocomplete = "off"; typeInput.spellcheck = false;
+    typeInput.style.cssText = "display:block;width:100%;box-sizing:border-box;height:48px;margin:0 0 20px;padding:0 14px;font-size:20px;font-weight:700;text-align:center;border:1px solid #B8C4D4;border-radius:12px;font-family:inherit";
+    msgEl.insertAdjacentElement("afterend", typeInput);
+  }
+  if (typeInput) {
+    typeInput.style.display = typeWord ? "block" : "none";
+    typeInput.value = "";
+    typeInput.placeholder = options.typeHint || "";
+    typeInput.setAttribute("aria-label", options.typeHint || "كلمة التأكيد");
+  }
+  const paintYes = () => { yesBtn.style.opacity = yesBtn.disabled ? "0.45" : ""; yesBtn.style.cursor = yesBtn.disabled ? "not-allowed" : ""; };
+  yesBtn.style.background = options.danger ? "#B42318" : "";
+  yesBtn.disabled = !!typeWord; paintYes();
   modal.classList.remove("hidden");
+  if (typeWord && typeInput) setTimeout(() => { try { typeInput.focus(); } catch {} }, 30);
   return new Promise(resolve => {
     modalResolve = resolve;
     let autoTimer = null;
@@ -2268,14 +2289,25 @@ function showConfirmModal(message, title="تأكيد", options={}){
       if (autoTimer) clearTimeout(autoTimer);
       yesBtn.removeEventListener("click", onYes);
       noBtn.removeEventListener("click", onNo);
+      if (typeInput) { typeInput.removeEventListener("input", onType); typeInput.removeEventListener("keydown", onKey); typeInput.style.display = "none"; typeInput.value = ""; }
+      yesBtn.disabled = false; yesBtn.style.background = ""; paintYes();
       modal.classList.add("hidden");
       modalResolve = null;
       resolve(answer);
     };
-    const onYes = () => cleanup(true);
+    const typedOk = () => {
+      if (!typeWord) return true;
+      const v = typeInput ? typeInput.value.trim() : "";
+      const en = window.UTASI18N ? window.UTASI18N.tr(typeWord) : typeWord;   // في الواجهة الإنجليزية تُقبل الكلمة الإنجليزية (Clear) بأي حالة أحرف
+      return v === typeWord || (window.UTASI18N && window.UTASI18N.lang() === "en" && v.toLowerCase() === String(en).toLowerCase());
+    };
+    const onYes = () => { if (typedOk()) cleanup(true); };
     const onNo = () => cleanup(false);
+    const onType = () => { yesBtn.disabled = !typedOk(); paintYes(); };
+    const onKey = ev => { if (ev.key === "Enter") { ev.preventDefault(); onYes(); } else if (ev.key === "Escape") onNo(); };
     yesBtn.addEventListener("click", onYes);
     noBtn.addEventListener("click", onNo);
+    if (typeWord && typeInput) { typeInput.addEventListener("input", onType); typeInput.addEventListener("keydown", onKey); }
     const autoMs = options.autoAfterMs || options.autoYesAfterMs || 0;
     const autoAnswer = options.autoAnswer === undefined ? true : !!options.autoAnswer;
     if (autoMs) {
@@ -2385,7 +2417,7 @@ function paintAdminIdentity(){
   const box = document.getElementById("adminIdentity");
   const out = document.getElementById("adminLogoutBtn");
   const on = staffSessionActive();
-  if (box) box.textContent = on ? `${adminName} — ${ROLE_LABELS[adminRole] || ""}` : "";
+  if (box) box.innerHTML = on ? `${dataHtml(adminName)} — ${escapeHtml(ROLE_LABELS[adminRole] || "")}` : "";
   if (out) out.classList.toggle("hidden", !on);
 }
 function defaultSectionForRole(){
@@ -2656,35 +2688,62 @@ function initTermSettings(){
     alert(ayN.swapped ? `تم حفظ إعدادات النظام. صُحّح ترتيب العام الأكاديمي إلى ${ay}.` : "تم حفظ إعدادات النظام.");
   });
 
+  // رسالة حالة ظاهرة داخل البطاقة (لا تعتمد على نوافذ alert التي قد يحجبها المتصفح)
+  const setClearStatus = (text, kind) => {
+    const btn = document.getElementById("clearExamDataBtn");
+    if (!btn) return;
+    let el = document.getElementById("clearExamStatus");
+    if (!el) {
+      el = document.createElement("p");
+      el.id = "clearExamStatus"; el.setAttribute("role", "status"); el.className = "soft-note";
+      (btn.closest(".actions-row") || btn.parentElement).insertAdjacentElement("afterend", el);
+    }
+    el.textContent = text || "";
+    el.style.fontWeight = "700";
+    el.style.color = kind === "err" ? "#B91C1C" : (kind === "ok" ? "#166534" : "");
+  };
+  const errText = err => { const c = err && (err.code || err.name); return c ? `${c}` : String((err && err.message) || err || "خطأ غير معروف").slice(0, 120); };
+
   document.getElementById("clearExamDataBtn")?.addEventListener("click", async () => {
-    if (!requireCloudForSharedSave()) return;
-    if (!confirm("سيتم تفريغ قاعدة بيانات الامتحانات الحالية بالكامل. هل أنت متأكد؟")) return;
-    const typed = prompt("تأكيد نهائي: لا يمكن التراجع إلا بإعادة رفع ملف الامتحانات.\nاكتب كلمة «تفريغ» للمتابعة:");
-    if (typed === null || typed.trim() !== "تفريغ") { alert("لم يتم التفريغ."); return; }
+    setClearStatus("", "");
+    if (!isCloudEnabled()) return setClearStatus("المزامنة السحابية غير مفعلة، فلا يمكن التفريغ. تأكد من firebase-config.js وقواعد Firestore.", "err");
+    if (!isAdminAuthenticatedForWrite()) return setClearStatus("انتهت جلسة الإدارة أو لا تملك صلاحية التفريغ. سجّل الدخول من جديد.", "err");
+    const go = await showConfirmModal(
+      "سيتم تفريغ الامتحانات الحالية بالكامل مع الإشعارات وتقارير الغياب والقاعات المفتوحة. لا يمكن التراجع إلا بإعادة رفع ملف الامتحانات.",
+      "تفريغ قاعدة البيانات",
+      { yesText: "تفريغ", noText: "إلغاء", danger: true, typeWord: "تفريغ", typeHint: "اكتب كلمة «تفريغ» للمتابعة" });
+    if (!go) return;
     const stamp = Date.now();
-    clearLocalExamRelatedStorage();
-    localStorage.setItem(STORE_KEYS.exams, JSON.stringify([]));
-    localStorage.setItem(STORE_KEYS.examsMirror, JSON.stringify([]));
-    localStorage.setItem("finalExamTimer.exams.updatedAt", String(stamp));
-    localStorage.setItem("examTimerData.updatedAt", String(stamp));
+    setClearStatus("جارٍ التفريغ…", "");
+    const failures = [];
+    // 1) السحابة أولًا: إن رُفض حذف جدول الامتحانات نفسه نتوقف دون المساس بالنسخة المحلية.
     try {
       if (cloudReady && firestoreDoc(FIRESTORE_DOCS.exams)) {
         await firestoreDoc(FIRESTORE_DOCS.exams).set({ rowsJson: "[]", rowCount: 0, updatedAt: stamp, fileName: "", clearedAt: stamp }, { merge: false });
         lastKnownExamsUpdatedAt = stamp;
       }
+    } catch (err) {
+      console.error(err);
+      return setClearStatus(`لم يتم التفريغ: رفضت قاعدة البيانات حذف جدول الامتحانات (${errText(err)}). تأكد من نشر قواعد Firestore الجديدة ومن دخولك بحساب مدير النظام أو نائب الرئيس.`, "err");
+    }
+    try {
       if (cloudReady && firestoreDoc(FIRESTORE_DOCS.settings)) {
         const del = window.firebase && window.firebase.firestore ? window.firebase.firestore.FieldValue.delete() : null;
         await firestoreDoc(FIRESTORE_DOCS.settings).set(withLegacySecretDeletes(del ? { updatedAt: stamp, fileName: "", rows: del, rowsJson: del, examsData: del, examsJson: del } : { updatedAt: stamp, fileName: "" }), { merge: true });
       }
-      if (cloudReady) {
-        await Promise.all([
-          deleteCollectionDocs(supportRequestsCollection()),
-          deleteCollectionDocs(attendanceReportsCollection()),
-          deleteCollectionDocs(hallLocksCollection())
-          // سجل العمليات (operationLogs) لا يُحذف أبدًا: هو أثر التدقيق الوحيد غير القابل للتعديل.
-        ]);
-      }
-    } catch (err) { console.error(err); alert("تم التفريغ محليًا، لكن تعذر تفريغ بعض بيانات Firestore. تحقق من القواعد."); }
+    } catch (err) { console.error(err); failures.push(`الإعدادات (${errText(err)})`); }
+    if (cloudReady) {
+      const jobs = [["الاستدعاءات", supportRequestsCollection()], ["تقارير الغياب", attendanceReportsCollection()], ["أقفال القاعات", hallLocksCollection()]];
+      // سجل العمليات (operationLogs) لا يُحذف أبدًا: هو أثر التدقيق الوحيد غير القابل للتعديل.
+      const results = await Promise.allSettled(jobs.map(j => deleteCollectionDocs(j[1])));
+      results.forEach((r, i) => { if (r.status === "rejected") { console.error(r.reason); failures.push(`${jobs[i][0]} (${errText(r.reason)})`); } });
+    }
+    // 2) ثم النسخة المحلية والواجهة
+    clearLocalExamRelatedStorage();
+    localStorage.setItem(STORE_KEYS.exams, JSON.stringify([]));
+    localStorage.setItem(STORE_KEYS.examsMirror, JSON.stringify([]));
+    localStorage.setItem("finalExamTimer.exams.updatedAt", String(stamp));
+    localStorage.setItem("examTimerData.updatedAt", String(stamp));
     supportAbsenceRequestsCache = [];
     supportRequestsCache = [];
     suppressCloudSave = true;
@@ -2694,8 +2753,9 @@ function initTermSettings(){
     populateSettingsFilterOptions();
     populateEditDates();
     updateStats("تم تفريغ بيانات الامتحانات الحالية.");
-    logAdminOperation("تفريغ بيانات الامتحانات الحالية", "تم حذف الامتحانات والإشعارات وتقارير الغياب والقاعات المفتوحة (سجل العمليات محفوظ)");
-    alert("تم تفريغ بيانات الامتحانات الحالية وكل البيانات المرتبطة بها بنجاح.");
+    logAdminOperation("تفريغ بيانات الامتحانات الحالية", failures.length ? `تفريغ جزئي: تعذر حذف ${failures.join("، ")}` : "تم حذف الامتحانات والإشعارات وتقارير الغياب والقاعات المفتوحة (سجل العمليات محفوظ)");
+    if (failures.length) setClearStatus(`فُرّغت الامتحانات، لكن تعذر حذف: ${failures.join("، ")}. تحقق من قواعد Firestore.`, "err");
+    else setClearStatus("تم تفريغ بيانات الامتحانات وكل البيانات المرتبطة بها بنجاح.", "ok");
   });
 
   saveTimerPositionBtn?.addEventListener("click", () => {
@@ -3157,8 +3217,8 @@ async function analyzeStudentCountsFile(){
     if (summary) summary.textContent = `تم تحليل ${toArabicDigits(counts.length)} شعبة. توجد ${toArabicDigits(diffCount)} شعبة بها اختلاف في الأعداد. غير المطابق مع ملف الامتحانات: ${toArabicDigits(unmatched)}.`;
     if (table) {
       const controls = pendingStudentCountDiffs.some(x=>x.diff!==0) ? `<div class="student-diff-controls"><button id="selectAllStudentDiffsInlineBtn" class="secondary-btn" type="button">تحديد الكل</button><button id="clearAllStudentDiffsInlineBtn" class="secondary-btn" type="button">إلغاء تحديد الكل</button></div>` : '';
-      const body = pendingStudentCountDiffs.map((x,i) => `<tr class="${x.diff===0?'diff-ok':Math.abs(Number(x.diff)||0)>1?'diff-strong':'diff-soft'}"><td><input type="checkbox" data-student-diff-index="${i}" ${x.selected?'checked':''} ${x.diff===0?'disabled':''}></td><td>${escapeHtml(x.courseName||'')}</td><td>${escapeHtml(x.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(x.section))}</td><td>${toArabicDigits(x.current)}</td><td>${toArabicDigits(x.total)}</td><td>${toArabicDigits(x.wCount)}</td><td>${toArabicDigits(x.fwCount)}</td><td>${toArabicDigits(x.excluded)}</td><td>${toArabicDigits(x.actual)}</td><td>${toArabicDigits(x.diff)}</td></tr>`).join('');
-      const unmatchedRows = counts.filter(c => !examMap.has(studentCountKey(c.courseCode, c.section))).map(c => `<tr class="diff-unmatched"><td>—</td><td>${escapeHtml(c.courseName||'')}</td><td>${escapeHtml(c.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(c.section))}</td><td>غير مطابق</td><td>${toArabicDigits(c.total)}</td><td>${toArabicDigits(c.wCount)}</td><td>${toArabicDigits(c.fwCount)}</td><td>${toArabicDigits(c.excluded)}</td><td>${toArabicDigits(c.actual)}</td><td>—</td></tr>`).join('');
+      const body = pendingStudentCountDiffs.map((x,i) => `<tr class="${x.diff===0?'diff-ok':Math.abs(Number(x.diff)||0)>1?'diff-strong':'diff-soft'}"><td><input type="checkbox" data-student-diff-index="${i}" ${x.selected?'checked':''} ${x.diff===0?'disabled':''}></td><td>${dataHtml(x.courseName||'')}</td><td>${escapeHtml(x.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(x.section))}</td><td>${toArabicDigits(x.current)}</td><td>${toArabicDigits(x.total)}</td><td>${toArabicDigits(x.wCount)}</td><td>${toArabicDigits(x.fwCount)}</td><td>${toArabicDigits(x.excluded)}</td><td>${toArabicDigits(x.actual)}</td><td>${toArabicDigits(x.diff)}</td></tr>`).join('');
+      const unmatchedRows = counts.filter(c => !examMap.has(studentCountKey(c.courseCode, c.section))).map(c => `<tr class="diff-unmatched"><td>—</td><td>${dataHtml(c.courseName||'')}</td><td>${escapeHtml(c.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(c.section))}</td><td>غير مطابق</td><td>${toArabicDigits(c.total)}</td><td>${toArabicDigits(c.wCount)}</td><td>${toArabicDigits(c.fwCount)}</td><td>${toArabicDigits(c.excluded)}</td><td>${toArabicDigits(c.actual)}</td><td>—</td></tr>`).join('');
       table.innerHTML = `${controls}<table class="student-count-diff-table"><thead><tr><th>تحديد</th><th>المقرر</th><th>الكود</th><th>الشعبة</th><th>العدد الحالي</th><th>إجمالي الملف</th><th>W</th><th>FW</th><th>إجمالي المستبعدين</th><th>العدد الفعلي</th><th>الفرق</th></tr></thead><tbody>${body || ''}${unmatchedRows || ''}${(!body && !unmatchedRows) ? '<tr><td colspan="11">لم يتم العثور على شعب قابلة للتحليل. تأكد من اختيار عمود تسلسل الطالب وعمود حالة الطالب بشكل صحيح.</td></tr>' : ''}</tbody></table>`;
       const selectAll = () => document.querySelectorAll('[data-student-diff-index]:not(:disabled)').forEach(el => el.checked = true);
       const clearAll = () => document.querySelectorAll('[data-student-diff-index]:not(:disabled)').forEach(el => el.checked = false);
@@ -3332,6 +3392,11 @@ function openDatePicker(el){ try { if (el && typeof el.showPicker === "function"
 function initManualExamForm(){
   const mDate = document.getElementById("manualDate");
   const mDay = document.getElementById("manualDay");
+  const mPeriod = document.getElementById("manualPeriod");
+  // حقلا التاريخ والفترة هنا مطابقان لما في «تعديل بيانات الامتحانات»: تقويم للتاريخ، وفترة تُعرض من اليسار لليمين.
+  // يُضبط ذلك من الشيفرة أيضًا حتى لا يتأثر بنسخة قديمة من index.html.
+  if (mDate) { if (mDate.type !== "date") mDate.type = "date"; mDate.removeAttribute("placeholder"); }
+  if (mPeriod) mPeriod.setAttribute("dir", "ltr");
   let lastAutoDay = "";
   mDate?.addEventListener("click", () => openDatePicker(mDate));
   mDate?.addEventListener("change", () => {
@@ -3441,16 +3506,31 @@ function renderPermMatrix(){
   const rows = PERM_ITEMS.map(([k, label]) => `<tr><th scope="row">${escapeHtml(label)}</th><td class="fixed-col"><span class="perm-fixed" title="ثابتة">✓</span></td>${PERM_ROLE_COLS.map(r => `<td><label class="perm-check"><input type="checkbox" data-perm-cb="${r}_${k}" ${permValue(r, k) ? "checked" : ""} aria-label="${escapeHtml(label)} — ${roleName[r]}"><span class="perm-box"></span></label></td>`).join("")}</tr>`).join("");
   const adminRow = `<tr><th scope="row">إدارة النظام والحسابات والإعدادات</th><td class="fixed-col"><span class="perm-fixed">✓</span></td><td><span class="perm-fixed">✓</span></td><td><span class="perm-fixed off">—</span></td><td><span class="perm-fixed off">—</span></td><td><span class="perm-fixed off">—</span></td></tr>`;
   box.innerHTML = `<table class="perm-table"><thead>${head}</thead><tbody>${rows}${adminRow}</tbody></table>`;
-  applyPermDependencies();
+  applyPermDependencies(null);
 }
-// المصفوفة: كتابة الملاحظات تستلزم عرضها، والتصدير يستلزم عرض الإحصائيات
-function applyPermDependencies(){
+// كل الخانات قابلة للتغيير دائمًا (لا خانة مقفلة). الترابط تلقائي ومرئي: التصدير يحتاج عرض الإحصائيات،
+// وكتابة الملاحظات تحتاج عرضها؛ فتفعيل التابع يفعّل المتطلَّب، وإلغاء المتطلَّب يلغي التابع.
+function applyPermDependencies(changed){
+  const notes = [];
   PERM_ROLE_COLS.forEach(r => {
     const g = k => document.querySelector(`[data-perm-cb="${r}_${k}"]`);
     const stats = g("stats"), pdf = g("exportPdf"), xl = g("exportXlsx"), nr = g("notesRead"), nw = g("notesWrite");
-    if (stats) [pdf, xl].forEach(c => { if (!c) return; if (!stats.checked) c.checked = false; c.disabled = !stats.checked; });
-    if (nw && nr) { if (nw.checked) nr.checked = true; nr.disabled = nw.checked; }
+    [stats, pdf, xl, nr, nw].forEach(c => { if (c) c.disabled = false; });
+    const who = changed ? (changed.dataset.permCb || "") : "";
+    const key = who ? who.slice(who.indexOf("_") + 1) : "";
+    const mine = who && who.startsWith(r + "_");
+    if (stats && pdf && xl) {
+      if (mine && (key === "exportPdf" || key === "exportXlsx") && changed.checked && !stats.checked) { stats.checked = true; notes.push("فُعّل «عرض الإحصائيات» لأن التصدير يحتاجه."); }
+      if (!stats.checked) {
+        if (pdf.checked || xl.checked) { if (mine && key === "stats") notes.push("أُلغي التصدير لأنه يحتاج عرض الإحصائيات."); pdf.checked = false; xl.checked = false; }
+      }
+    }
+    if (nr && nw) {
+      if (mine && key === "notesRead" && !nr.checked && nw.checked) { nw.checked = false; notes.push("أُلغيت «كتابة الملاحظات» لأنها تحتاج عرضها."); }
+      if (nw.checked && !nr.checked) { nr.checked = true; if (mine && key === "notesWrite") notes.push("فُعّل «عرض ملاحظات اللجنة» لأن الكتابة تحتاجه."); }
+    }
   });
+  return notes;
 }
 function setPermsStatus(msg, isError){
   const el = document.getElementById("permsStatus");
@@ -3462,7 +3542,7 @@ async function savePermMatrix(){
   if (adminRole !== "owner") return setPermsStatus("هذه الصلاحية لمدير النظام فقط.", true);
   const d = firestoreDoc(PERMS_DOC);
   if (!d) return setPermsStatus("تعذر الاتصال بقاعدة البيانات.", true);
-  applyPermDependencies();
+  applyPermDependencies(null);
   const payload = { ...permMatrixState(), updatedAtMs: Date.now(), updatedBy: adminUserEmail };
   const btn = document.getElementById("savePermsBtn");
   if (btn) btn.disabled = true;
@@ -3478,14 +3558,18 @@ async function savePermMatrix(){
 }
 function resetPermMatrix(){
   PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => { const cb = document.querySelector(`[data-perm-cb="${r}_${k}"]`); if (cb) { cb.checked = !!PERM_DEFAULTS[r][k]; cb.disabled = false; } }));
-  applyPermDependencies();
+  applyPermDependencies(null);
   permMatrixDirty = true;
   setPermsStatus("أُعيدت القيم الافتراضية في الجدول. اضغط «حفظ الصلاحيات» لاعتمادها.");
 }
 function initPermMatrix(){
   document.getElementById("savePermsBtn")?.addEventListener("click", savePermMatrix);
   document.getElementById("resetPermsBtn")?.addEventListener("click", resetPermMatrix);
-  document.getElementById("permMatrix")?.addEventListener("change", () => { permMatrixDirty = true; applyPermDependencies(); setPermsStatus(""); });
+  document.getElementById("permMatrix")?.addEventListener("change", ev => {
+    permMatrixDirty = true;
+    const notes = applyPermDependencies(ev.target && ev.target.matches && ev.target.matches("[data-perm-cb]") ? ev.target : null);
+    setPermsStatus(notes.join(" "));
+  });
 }
 
 async function callStaffApi(payload){
@@ -3536,7 +3620,7 @@ function renderStaffList(){
     const self = r.email === me;
     const off = r.disabled === true;
     return `<div class="staff-row${off ? " is-disabled" : ""}">
-      <div class="who"><strong>${escapeHtml(r.name || r.email)}</strong>
+      <div class="who"><strong data-no-i18n>${escapeHtml(r.name || r.email)}</strong>
         <span>${escapeHtml(ROLE_LABELS[r.role] || r.role)}${off ? ' <span class="staff-badge off">معطّل</span>' : ""}${self ? ' <span class="staff-badge">حسابك</span>' : ""}</span>
         <span class="mail">${escapeHtml(r.email)}</span></div>
       <div class="ops">
@@ -3676,7 +3760,7 @@ function noteDatesFromSchedule(){
 function formatNoteDate(date){
   try {
     const d = new Date(date + "T12:00:00");
-    const day = new Intl.DateTimeFormat("ar-OM-u-nu-latn-ca-gregory", { weekday: "long" }).format(d);
+    const day = new Intl.DateTimeFormat(LOC("ar-OM-u-nu-latn-ca-gregory"), { weekday: "long" }).format(d);
     return `${day} ${date}`;
   } catch { return date; }
 }
@@ -3823,7 +3907,7 @@ function renderNotesList(){
         return `<div class="note-row">
           <span class="note-type t-${escapeHtml(n.type)}">${escapeHtml(NOTE_TYPES[n.type] || n.type)}</span>
           <div class="note-body">${n.details ? escapeHtml(n.details).replace(/\n/g, "<br>") : '<em>—</em>'}
-            <span class="note-meta">${n.hall ? "القاعة: " + escapeHtml(n.hall) + " · " : ""}أعدّه: ${escapeHtml(n.authorName || n.authorEmail || "")}</span></div>
+            <span class="note-meta">${n.hall ? "القاعة: " + escapeHtml(n.hall) + " · " : ""}أعدّه: ${dataHtml(n.authorName || n.authorEmail || "")}</span></div>
           <div class="note-actions">${mine ? `<button type="button" data-note-edit="${escapeHtml(n.id)}">تعديل</button>` : ""}${canDel ? `<button type="button" class="danger-btn" data-note-del="${escapeHtml(n.id)}">حذف</button>` : ""}</div>
         </div>`;
       }).join("")}`).join("")}</div>`;
@@ -3841,7 +3925,7 @@ function beginNoteEdit(id){
   if (perSel) { if (![...perSel.options].some(o => o.value === n.periodKey)) perSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.periodKey)}">${escapeHtml(n.periodKey)}</option>`); perSel.value = n.periodKey; }
   fillNoteHallOptions();
   const hallSel = document.getElementById("noteHallSelect");
-  if (hallSel) { if (n.hall && ![...hallSel.options].some(o => o.value === n.hall)) hallSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.hall)}">${escapeHtml(n.hall)}</option>`); hallSel.value = n.hall || ""; }
+  if (hallSel) { if (n.hall && ![...hallSel.options].some(o => o.value === n.hall)) hallSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.hall)}">${dataHtml(n.hall)}</option>`); hallSel.value = n.hall || ""; }
   document.getElementById("noteTypeSelect").value = n.type;
   document.getElementById("noteDetailsInput").value = n.details || "";
   if (dateSel) dateSel.disabled = true;
@@ -4190,6 +4274,12 @@ document.addEventListener("DOMContentLoaded", () => {
   initAdmin();
   initSupportPage();
   if (window.UTASStatsUI) window.UTASStatsUI.init(window.UTASApp);
+  if (window.UTASI18N) window.UTASI18N.onChange(() => {
+    try { updateTopDate(); } catch (e) { console.error(e); }
+    try { updateDataFileInfo(); } catch (e) { /* ignore */ }
+    try { updateTimer(); } catch (e) { /* ignore */ }
+    try { if (typeof renderPermMatrix === "function" && document.getElementById("permMatrix")) renderPermMatrix(); } catch (e) { /* ignore */ }
+  });
   showAppPage();
   window.addEventListener("hashchange", showAppPage);
 });

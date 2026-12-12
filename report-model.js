@@ -8,6 +8,8 @@
   'use strict';
   const S = root.UTASStats || (typeof require !== 'undefined' ? require('./stats-engine.js') : null);
   const M = {};
+  // قالب بـ {} يُترجم حسب لغة الواجهة (الجمل المركّبة من أجزاء)؛ بلا طبقة اللغة يعيد العربية كما هي
+  const Lf = (k, ...v) => (root.UTASI18N ? root.UTASI18N.f(k, ...v) : (() => { let i = 0; return String(k).replace(/\{\}/g, () => (i < v.length ? v[i++] : '')); })());
 
   /** حدّ أدنى لحجم العيّنة عند الحديث عن «الأعلى/الأدنى» حتى لا تُضلّل نسب صغيرة المقام. */
   M.MIN_BASE = 30;
@@ -84,14 +86,16 @@
   M.describeScope = function (f, range, ds) {
     f = f || {};
     const parts = [];
+    const en = root.UTASI18N && root.UTASI18N.lang() === 'en';
+    const tt = x => (root.UTASI18N ? root.UTASI18N.t(x) : x);
     if (f.scope === 'day' && f.day) parts.push(S.fmtDateLong(f.day));
-    else if (f.scope === 'week' && f.week) parts.push(`الأسبوع ${f.week}` + (range && range.from ? ` (من ${S.fmtDate(range.from)} إلى ${S.fmtDate(range.to)})` : ''));
-    else if (f.scope === 'range' && (f.from || f.to)) parts.push(`الفترة من ${f.from ? S.fmtDate(f.from) : 'بداية الامتحانات'} إلى ${f.to ? S.fmtDate(f.to) : 'نهايتها'}`);
-    else parts.push('جميع أيام الامتحانات');
-    if (f.period) parts.push(`الفترة ${f.period}`);
-    if (f.hall) parts.push(`القاعة ${f.hall}`);
-    if (f.course) parts.push(`المقرر «${f.course}»`);
-    if (f.sectionType) parts.push(`شُعب ${f.sectionType}`);
+    else if (f.scope === 'week' && f.week) parts.push(Lf('الأسبوع {}', f.week) + (range && range.from ? ' ' + Lf('(من {} إلى {})', S.fmtDate(range.from), S.fmtDate(range.to)) : ''));
+    else if (f.scope === 'range' && (f.from || f.to)) parts.push(Lf('الفترة من {} إلى {}', f.from ? S.fmtDate(f.from) : tt('بداية الامتحانات'), f.to ? S.fmtDate(f.to) : tt('نهايتها')));
+    else parts.push(tt('جميع أيام الامتحانات'));
+    if (f.period) parts.push(Lf('الفترة {}', f.period));
+    if (f.hall) parts.push(Lf('القاعة {}', f.hall));
+    if (f.course) parts.push(en ? `Course “${f.course}”` : `المقرر «${f.course}»`);
+    if (f.sectionType) parts.push(en ? `${f.sectionType} sections` : `شُعب ${f.sectionType}`);
     return parts.join(' — ');
   };
 
@@ -135,10 +139,10 @@
       T.push(`نطاق التقرير: المقررات ${S.fmtInt(sum.courses)}، الشعب ${S.fmtInt(sum.sections)}، القاعات ${S.fmtInt(sum.halls)}، الأيام الامتحانية ${S.fmtInt(sum.examDays)}، وإجمالي الطلبة المسجلين ${S.fmtInt(sum.students)} (منهم ${S.fmtInt(sum.studentsCims)} في شعب CIMS و${S.fmtInt(sum.studentsSis)} في شعب SIS).`);
     } else T.push('لا توجد بيانات امتحانات ضمن نطاق التقرير المحدد.');
     if (sum.reportedRows) {
-      T.push((sum.absent === 0 ? `لم يُسجَّل أي غياب بين ${S.n('student', sum.studentsReported, true)} وصلت تقارير غيابهم` : `سُجّل غياب ${S.fmtInt(sum.absent)} من الطلبة من أصل ${S.n('student', sum.studentsReported, true)} وصلت تقارير غيابهم`) + `، أي بنسبة غياب ${S.fmtPct(rate, 2)}.` + (rate != null && rate >= thr ? ` وهي أعلى من الحد التنبيهي (${thr}%).` : ''));
+      T.push((sum.absent === 0 ? Lf('لم يُسجَّل أي غياب بين {} وصلت تقارير غيابهم', S.n('student', sum.studentsReported, true)) : Lf('سُجّل غياب {} من الطلبة من أصل {} وصلت تقارير غيابهم', S.fmtInt(sum.absent), S.n('student', sum.studentsReported, true))) + Lf('، أي بنسبة غياب {}.', S.fmtPct(rate, 2)) + (rate != null && rate >= thr ? ' ' + Lf('وهي أعلى من الحد التنبيهي ({}%).', thr) : ''));
     } else if (sum.examRows) T.push('لم تصل تقارير غياب بعد ضمن هذا النطاق، لذلك لا تُحسب نسبة الغياب.');
     if (sum.committeesEligible) {
-      T.push(`بلغت تغطية الإبلاغ ${S.fmtPct(sum.reportCoverage, 1)}؛ إذ أرسلت ${S.fmtInt(sum.committeesReported)} من أصل ${S.n('committee', sum.committeesEligible, true)} حان موعد تسجيل الغياب فيها` + (sum.committeesMissing ? `، وتبقّت ${S.n('committee', sum.committeesMissing)} دون تقرير.` : '.'));
+      T.push(Lf('بلغت تغطية الإبلاغ {}؛ إذ أرسلت {} من أصل {} حان موعد تسجيل الغياب فيها', S.fmtPct(sum.reportCoverage, 1), S.fmtInt(sum.committeesReported), S.n('committee', sum.committeesEligible, true)) + (sum.committeesMissing ? Lf('، وتبقّت {} دون تقرير.', S.n('committee', sum.committeesMissing)) : '.'));
     }
     const pick = (arr) => {
       const ok = arr.filter(x => x.studentsReported >= M.MIN_BASE && x.absentRate != null);
@@ -146,16 +150,16 @@
       return ok.slice().sort((a, b) => b.absentRate - a.absentRate)[0];
     };
     const topDay = pick(computed.byDay), topHall = pick(computed.byHall);
-    if (topDay) T.push(`أعلى نسبة غياب يومية كانت في ${S.fmtDateLong(topDay.date)} بنسبة ${S.fmtPct(topDay.absentRate, 2)} (${S.fmtInt(topDay.absent)} من ${S.fmtInt(topDay.studentsReported)}).`);
-    if (topHall) T.push(`وأعلى القاعات نسبة غياب القاعة ${topHall.hall} بنسبة ${S.fmtPct(topHall.absentRate, 2)} (${S.fmtInt(topHall.absent)} من ${S.fmtInt(topHall.studentsReported)}).`);
+    if (topDay) T.push(Lf('أعلى نسبة غياب يومية كانت في {} بنسبة {} ({} من {}).', S.fmtDateLong(topDay.date), S.fmtPct(topDay.absentRate, 2), S.fmtInt(topDay.absent), S.fmtInt(topDay.studentsReported)));
+    if (topHall) T.push(Lf('وأعلى القاعات نسبة غياب القاعة {} بنسبة {} ({} من {}).', topHall.hall, S.fmtPct(topHall.absentRate, 2), S.fmtInt(topHall.absent), S.fmtInt(topHall.studentsReported)));
     const flagged = computed.byCourse.filter(c => c.flagged && c.studentsReported >= 1);
-    if (flagged.length) T.push(`عدد المقررات التي تجاوزت نسبة الغياب فيها الحد التنبيهي (${thr}%) هو ${S.fmtInt(flagged.length)}؛ وتُفصَّل في جدول المقررات.`);
-    if (sum.callsTotal) T.push(`بلغ عدد استدعاءات لجنة الدعم ${S.fmtInt(sum.callsTotal)}؛ تم الاطلاع على ${S.fmtInt(sum.callsAcked)} منها` + (sum.callsAcked ? ` بمتوسط زمن استجابة ${S.fmtDuration(sum.avgResponseSec)} (الوسيط ${S.fmtDuration(sum.medianResponseSec)}).` : '.'));
-    if (sum.earlyFinishCount) T.push(`سُجّلت ${S.n('caseN', sum.earlyFinishCount)} لإنهاء اختبار مبكر.`);
+    if (flagged.length) T.push(Lf('عدد المقررات التي تجاوزت نسبة الغياب فيها الحد التنبيهي ({}%) هو {}؛ وتُفصَّل في جدول المقررات.', thr, S.fmtInt(flagged.length)));
+    if (sum.callsTotal) T.push(Lf('بلغ عدد استدعاءات لجنة الدعم {}؛ تم الاطلاع على {} منها', S.fmtInt(sum.callsTotal), S.fmtInt(sum.callsAcked)) + (sum.callsAcked ? ' ' + Lf('بمتوسط زمن استجابة {} (الوسيط {}).', S.fmtDuration(sum.avgResponseSec), S.fmtDuration(sum.medianResponseSec)) : '.'));
+    if (sum.earlyFinishCount) T.push(Lf('سُجّلت {} لإنهاء اختبار مبكر.', S.n('caseN', sum.earlyFinishCount)));
     const cNotes = Array.isArray(options.committeeNotes) ? options.committeeNotes : [];
     if (cNotes.length && options.sections && options.sections.committeeNotes) {
-      const bt = S.notesByType(cNotes).map(x => `${x.type} (${S.fmtInt(x.count)})`).join('، ');
-      T.push(`سجّلت لجنة دعم ومراقبة الامتحانات ${S.fmtInt(cNotes.length)} بندًا في ملاحظاتها ضمن نطاق التقرير: ${bt}.`);
+      const bt = S.notesByType(cNotes).map(x => `${root.UTASI18N ? root.UTASI18N.t(x.type) : x.type} (${S.fmtInt(x.count)})`).join(root.UTASI18N && root.UTASI18N.lang() === 'en' ? ', ' : '، ');
+      T.push(Lf('سجّلت لجنة دعم ومراقبة الامتحانات {} بندًا في ملاحظاتها ضمن نطاق التقرير: {}.', S.fmtInt(cNotes.length), bt));
     }
 
     // ---- الرسوم
@@ -203,7 +207,7 @@
     T_.push(table('missing', 'لجان حان موعد تسجيل الغياب فيها ولم تُرسل تقريرًا', 'تُستثنى من نسب الغياب حتى يصل تقريرها.', [
       col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('hall', 'القاعة'),
       col('courses', 'المقررات', 'text', { wide: true }), col('students', 'الطلبة', 'int', { total: 'sum' })
-    ], missing.map(c => ({ date: c.date, day: c.day, periodKey: c.periodKey, hall: c.hall, students: c.students, courses: [...new Set(c.rows.map(r => r.courseCode))].join('، ') }))));
+    ], missing.map(c => ({ date: c.date, day: c.day, periodKey: c.periodKey, hall: c.hall, students: c.students, courses: [...new Set(c.rows.map(r => r.courseCode))].join(root.UTASI18N && root.UTASI18N.lang() === 'en' ? ', ' : '، ') }))));
     T_.push(table('supportByType', 'الاستدعاءات حسب النوع', '', [
       col('type', 'نوع الاستدعاء'), col('count', 'العدد', 'int', { total: 'sum' }), col('acked', 'تم الاطلاع', 'int', { total: 'sum' }), col('avgResponseSec', 'متوسط الاستجابة', 'dur')
     ], computed.callsByType, { section: 'support' }));
@@ -246,7 +250,7 @@
     model.sectionsOn = Object.assign({}, options.sections || {});
     model.orientation = options.orientation || 'portrait';
     model.title = options.title || 'تقرير الامتحانات النهائية';
-    return model;
+    return root.UTASI18N ? Object.assign(root.UTASI18N.deep(model), { lang: root.UTASI18N.lang(), dir: root.UTASI18N.dir() }) : Object.assign(model, { lang: 'ar', dir: 'rtl' });
   };
 
   /** أي الجداول يُعرض لقسم معيّن */

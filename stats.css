@@ -1,5 +1,5 @@
 /* لوحة الإحصائيات والتقارير — ألوان الهوية: أزرق #3959A8 · كحلي #29338E · برتقالي #E66925 */
-.st{--blue:#3959A8;--indigo:#29338E;--orange:#E66925;--orange-brand:#F68921;--ink:#1B2433;--muted:#5B6472;--line:#D9DFEA;--grid:#E6EAF2;--zebra:#F5F7FC;--tint:#EEF2FB;--flag:#FFF2E8;direction:rtl;color:var(--ink);font-size:15px}
+.st{--blue:#3959A8;--indigo:#29338E;--orange:#E66925;--orange-brand:#F68921;--ink:#1B2433;--muted:#5B6472;--line:#D9DFEA;--grid:#E6EAF2;--zebra:#F5F7FC;--tint:#EEF2FB;--flag:#FFF2E8;direction:var(--dir,rtl);color:var(--ink);font-size:15px}
 .st *{box-sizing:border-box}
 .st-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 .st-head h2{margin:0;color:var(--indigo);font-size:24px}
@@ -76,7 +76,7 @@
 .st-actions{display:flex;gap:10px;flex-wrap:wrap}
 .st-status{min-height:22px;margin:10px 0 0;color:var(--indigo);font-weight:500}.st-status.err{color:#A62626}
 body.st-noscroll{overflow:hidden!important}
-.st-overlay{position:fixed;inset:0;z-index:9999;background:#E9EDF3;display:flex;flex-direction:column;direction:rtl}
+.st-overlay{position:fixed;inset:0;z-index:9999;background:#E9EDF3;display:flex;flex-direction:column;direction:var(--dir,rtl)}
 .st-ov-bar{display:flex;align-items:center;gap:10px;background:#fff;border-bottom:1px solid var(--line,#D9DFEA);padding:10px 16px;flex-wrap:wrap}
 .st-ov-bar strong{color:#29338E;font-size:16px}.st-ov-no{color:#5B6472;font-size:12.5px;direction:ltr}.st-ov-sp{flex:1}
 .st-frame{flex:1;width:100%;border:0;background:#E9EDF3}

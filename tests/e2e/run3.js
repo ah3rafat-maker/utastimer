@@ -107,7 +107,31 @@ function mkXlsx(file, header, rows) {
   const reqBefore = (await L.dbKeys(a, 'supportRequests')).length;
   ok('توجد طلبات وتقارير قبل التفريغ', reqBefore > 0 && (await L.dbKeys(a, 'attendanceReports')).length > 0);
   const wB3 = (await L.writes(a)).length;
-  await a.evaluate(() => document.getElementById('clearExamDataBtn').click()); await L.sleep(2000);
+  const dlgBefore = a.__dialogs.length;
+  const openClear = async () => { await a.evaluate(() => document.getElementById('clearExamDataBtn').click()); await a.waitForSelector('#confirmModal:not(.hidden)', { visible: true, timeout: 5000 }); };
+  const typeWord = async w => { await a.$eval('#confirmModalInput', (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, w); };
+  await openClear();
+  const mi = await a.evaluate(() => ({ title: confirmModalTitle.textContent, shown: getComputedStyle(confirmModalInput).display !== 'none', disabled: confirmYesBtn.disabled }));
+  ok('التفريغ: نافذة تأكيد داخل الصفحة تطلب كتابة الكلمة والزر معطّل', /تفريغ/.test(mi.title) && mi.shown && mi.disabled, JSON.stringify(mi));
+  await typeWord('خطأ'); ok('كلمة خاطئة: يبقى زر التفريغ معطّلًا', await a.$eval('#confirmYesBtn', e => e.disabled));
+  await a.click('#confirmNoBtn'); await L.sleep(300);
+  const intact = await L.dbGet(a, 'examData/main');
+  ok('الإلغاء لا يمسّ البيانات', intact && intact.rowsJson !== '[]' && !(await a.$eval('#confirmModal', e => !e.classList.contains('hidden'))));
+  // رفض القاعدة لحذف جدول الامتحانات: لا تفريغ محلي ورسالة ظاهرة بسبب الرفض
+  await a.evaluate(() => { window.__DENY__ = new Set(['examData/']); });
+  const errN = a.__errors.length;
+  await openClear(); await typeWord('تفريغ'); await a.click('#confirmYesBtn'); await L.sleep(1200);
+  a.__errors.splice(errN); // خطأ وحدة التحكم هنا متعمَّد (الرفض المحقون)
+  const denied = await a.$eval('#clearExamStatus', e => e.textContent);
+  const stillThere = await L.dbGet(a, 'examData/main');
+  ok('رفض Firestore يظهر سببه على الشاشة ولا تُمسّ البيانات', /permission-denied/.test(denied) && /لم يتم التفريغ/.test(denied) && stillThere.rowsJson !== '[]', denied);
+  await a.evaluate(() => { window.__DENY__ = new Set(); });
+  const wB3b = (await L.writes(a)).length;
+  await openClear(); await typeWord('تفريغ');
+  ok('الكلمة الصحيحة تفعّل الزر', !(await a.$eval('#confirmYesBtn', e => e.disabled)));
+  await a.click('#confirmYesBtn'); await L.sleep(2000);
+  ok('رسالة النجاح ظاهرة تحت الزر', /بنجاح/.test(await a.$eval('#clearExamStatus', e => e.textContent)));
+  ok('التفريغ لا يستخدم نوافذ المتصفح الأصلية إطلاقًا', a.__dialogs.slice(dlgBefore).length === 0, a.__dialogs.slice(dlgBefore).join(' | '));
   const examNow = await L.dbGet(a, 'examData/main');
   ok('التفريغ يصفّر الامتحانات', examNow && examNow.rowsJson === '[]' && examNow.rowCount === 0, JSON.stringify(examNow));
   ok('حقول examData بعد التفريغ ضمن القواعد', examNow && subset(Object.keys(examNow), RK.examData.only), Object.keys(examNow || {}).join(','));

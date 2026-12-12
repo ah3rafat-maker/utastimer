@@ -4,8 +4,8 @@
   "description": "اختبارات تطوير فقط — لا تُنشر ولا تؤثر على Vercel (مستبعدة في .vercelignore)",
   "scripts": {
     "unit": "node --test stats-engine.test.js staff-core.test.js",
-    "e2e": "node e2e/run.js && node e2e/run2.js && node e2e/run3.js && node e2e/run4.js && node e2e/pages.js",
-    "e2e:csp": "CSP=1 node e2e/run.js && CSP=1 node e2e/run2.js && CSP=1 node e2e/run3.js && CSP=1 node e2e/run4.js && CSP=1 node e2e/pages.js"
+    "e2e": "node e2e/run.js && node e2e/run2.js && node e2e/run3.js && node e2e/run4.js && node e2e/run5.js && node e2e/pages.js",
+    "e2e:csp": "CSP=1 node e2e/run.js && CSP=1 node e2e/run2.js && CSP=1 node e2e/run3.js && CSP=1 node e2e/run4.js && CSP=1 node e2e/run5.js && CSP=1 node e2e/pages.js"
   },
   "devDependencies": {
     "exceljs": "4.4.0",

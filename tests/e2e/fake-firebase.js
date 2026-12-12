@@ -29,9 +29,9 @@
     return {
       id: idOf(p), path: p,
       get: async () => snapOf(p),
-      set: async (data, opts) => { const prev = store.get(p); store.set(p, applyData(prev, data, opts && opts.merge)); window.__WRITES__.push(['set', p, clone(data), opts || null]); notify(p); },
+      set: async (data, opts) => { if (window.__DENY__ && [...window.__DENY__].some(x => p.startsWith(x))) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }); const prev = store.get(p); store.set(p, applyData(prev, data, opts && opts.merge)); window.__WRITES__.push(['set', p, clone(data), opts || null]); notify(p); },
       update: async data => { if (!store.has(p)) throw Object.assign(new Error('not-found'), { code: 'not-found' }); store.set(p, applyData(store.get(p), data, true)); window.__WRITES__.push(['update', p, clone(data), null]); notify(p); },
-      delete: async () => { store.delete(p); window.__WRITES__.push(['delete', p, null, null]); notify(p); },
+      delete: async () => { if (window.__DENY__ && [...window.__DENY__].some(x => p.startsWith(x))) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }); store.delete(p); window.__WRITES__.push(['delete', p, null, null]); notify(p); },
       onSnapshot: (ok, err) => { const l = { col: colOf(p), fire: () => ok(snapOf(p)) }; listeners.push(l); setTimeout(() => l.fire(), 0); return () => { const i = listeners.indexOf(l); if (i >= 0) listeners.splice(i, 1); }; }
     };
   }

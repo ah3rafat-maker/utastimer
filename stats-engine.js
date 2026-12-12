@@ -48,8 +48,11 @@
     row: ['صف واحد', 'صفان', 'صفوف', 'صفًّا', 'صفين'], caseN: ['حالة واحدة', 'حالتان', 'حالات', 'حالة', 'حالتين'], call: ['استدعاء واحد', 'استدعاءان', 'استدعاءات', 'استدعاءً', 'استدعاءين']
   };
   /** oblique=true في حالتي النصب والجر (المثنى: ـين)؛ الافتراضي الرفع (ـان). */
+  const isEn = () => !!(root.UTASI18N && root.UTASI18N.lang() === 'en');
+  const EN_NOUNS = { student: ['student', 'students'], course: ['course', 'courses'], section: ['section', 'sections'], hall: ['hall', 'halls'], committee: ['committee', 'committees'], day: ['day', 'days'], row: ['row', 'rows'], caseN: ['case', 'cases'], call: ['call', 'calls'] };
   E.n = function (noun, count, oblique) {
     const f = NOUNS[noun]; const n = Math.round(Number(count) || 0);
+    if (isEn() && EN_NOUNS[noun]) return `${E.fmtInt(n)} ${n === 1 ? EN_NOUNS[noun][0] : EN_NOUNS[noun][1]}`;
     if (n === 1) return f[0];
     if (n === 2) return oblique ? f[4] : f[1];
     const num = E.fmtInt(n);
@@ -65,6 +68,12 @@
   E.fmtDuration = function (sec) {
     if (sec == null || !Number.isFinite(sec)) return '—';
     sec = Math.max(0, Math.round(sec));
+    if (isEn()) {
+      if (sec < 60) return `${sec} s`;
+      const m0 = Math.floor(sec / 60), s0 = sec % 60;
+      if (m0 < 60) return s0 ? `${m0} min ${s0} s` : `${m0} min`;
+      return `${Math.floor(m0 / 60)} h ${m0 % 60} min`;
+    }
     if (sec < 60) return `${sec} ث`;
     const m = Math.floor(sec / 60), s = sec % 60;
     if (m < 60) return s ? `${m} د ${s} ث` : `${m} د`;

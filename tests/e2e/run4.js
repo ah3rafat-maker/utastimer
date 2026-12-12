@@ -343,12 +343,20 @@ const settle = ms => L.sleep(ms || 500);
   ok('بطاقة الصلاحيات ظاهرة للمدير ومصفوفتها مرسومة', (await vis(po, '#permsCard')) && !!(await po.$('#permMatrix .perm-table')));
   ok('الافتراضي: الرئيس يرى الإحصائيات ويصدّر، والعضو بلا إحصائيات', (await cb(po, 'chair_stats')).c && (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c);
   ok('الافتراضي: العضو يكتب الملاحظات، والعميد لا يكتبها', (await cb(po, 'member_notesWrite')).c && !(await cb(po, 'dean_notesWrite')).c);
-  ok('التصدير معطّل ما دامت الإحصائيات غير مفعّلة للدور', (await cb(po, 'member_exportPdf')).d && !(await cb(po, 'member_exportPdf')).c);
-  ok('كتابة الملاحظات تفرض خيار عرضها (مفعّل ومعطّل التعديل)', (await cb(po, 'member_notesRead')).c && (await cb(po, 'member_notesRead')).d);
+  ok('لا توجد أي خانة مقفلة في المصفوفة (كل الخانات قابلة للتغيير)', (await po.$$eval('[data-perm-cb]', a => a.filter(e => e.disabled).length)) === 0);
+  ok('التصدير غير مفعّل للعضو ما دامت إحصائياته مُلغاة، لكن خانته قابلة للنقر', !(await cb(po, 'member_exportPdf')).c && !(await cb(po, 'member_exportPdf')).d);
+  ok('كتابة الملاحظات تُظهر عرضها مفعّلًا وقابلًا للتغيير', (await cb(po, 'member_notesRead')).c && !(await cb(po, 'member_notesRead')).d);
+  await po.evaluate(() => document.querySelector('[data-perm-cb="member_exportPdf"]').click()); await settle(150);
+  ok('تفعيل تصدير PDF للعضو يفعّل «عرض الإحصائيات» تلقائيًا مع إشعار ظاهر', (await cb(po, 'member_stats')).c && (await cb(po, 'member_exportPdf')).c && /الإحصائيات/.test(await po.$eval('#permsStatus', e => e.textContent)));
   await po.evaluate(() => document.querySelector('[data-perm-cb="member_stats"]').click()); await settle(150);
-  ok('تفعيل الإحصائيات للعضو يتيح خيارات تصديره', !(await cb(po, 'member_exportPdf')).d);
-  await po.evaluate(() => { document.querySelector('[data-perm-cb="member_exportPdf"]').click(); document.querySelector('[data-perm-cb="chair_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_stats"]').click(); }); await settle(150);
-  ok('إلغاء إحصائيات العميد يُلغي تصديره ويعطّله', !(await cb(po, 'dean_exportPdf')).c && (await cb(po, 'dean_exportPdf')).d && !(await cb(po, 'dean_exportXlsx')).c);
+  ok('إلغاء إحصائيات العضو يُلغي تصديره (وبقاء الخانات قابلة للنقر)', !(await cb(po, 'member_exportPdf')).c && !(await cb(po, 'member_exportXlsx')).c && !(await cb(po, 'member_exportPdf')).d);
+  await po.evaluate(() => document.querySelector('[data-perm-cb="member_notesRead"]').click()); await settle(150);
+  ok('إلغاء عرض الملاحظات يُلغي كتابتها (عضو) بإشعار', !(await cb(po, 'member_notesRead')).c && !(await cb(po, 'member_notesWrite')).c && /تحتاج/.test(await po.$eval('#permsStatus', e => e.textContent)));
+  await po.evaluate(() => document.querySelector('[data-perm-cb="member_notesWrite"]').click()); await settle(150);
+  ok('تفعيل كتابة الملاحظات يفعّل عرضها تلقائيًا', (await cb(po, 'member_notesRead')).c && (await cb(po, 'member_notesWrite')).c);
+  await po.evaluate(() => { document.querySelector('[data-perm-cb="dean_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_stats"]').click(); }); await settle(150);
+  ok('إلغاء إحصائيات العميد يُلغي تصديره دون تعطيل الخانات', !(await cb(po, 'dean_exportPdf')).c && !(await cb(po, 'dean_exportXlsx')).c && !(await cb(po, 'dean_exportPdf')).d);
+  ok('عمود مدير النظام ثابت ✓ بلا خانات تحديد', (await po.$$eval('#permMatrix .fixed-col input', a => a.length)) === 0 && (await po.$$eval('#permMatrix tbody .fixed-col .perm-fixed', a => a.length)) === 6);
   await po.click('#resetPermsBtn'); await settle(150);
   ok('«استعادة الافتراضي» يعيد المصفوفة (دون حفظ)', (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c && (await cb(po, 'dean_stats')).c && !(await L.writes(po)).some(x => x[1] === 'settings/permissions'));
   await po.evaluate(() => { document.querySelector('[data-perm-cb="member_stats"]').click(); document.querySelector('[data-perm-cb="member_exportPdf"]').click(); document.querySelector('[data-perm-cb="chair_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_notesRead"]').click(); });
@@ -431,6 +439,78 @@ const settle = ms => L.sleep(ms || 500);
   const adminTxt = await so.$eval('#settingsPanel', e => e.textContent);
   ok('حُذفت أوصاف بطاقات الحسابات ورمز الدعم وبيانات الترويسة', !/يدخل مدير النظام عبر Google|يُحفظ الرمز كبصمة مشفّرة|تظهر أسماء المعتمِدين/.test(adminTxt));
   await so.__ctx.close();
+
+  // ============================================================ 10) الفترة بنمط 24 ساعة، تقويم التاريخ، والعام الأكاديمي
+  console.log('— إضافة امتحان بفترة صباحية، تقويم التاريخ، تصحيح العام الأكاديمي');
+  const early = new Date(NOW); early.setHours(5, 8, 0, 0);
+  const eo = await L.newPage(browser, docs, early.getTime(), { accounts, acceptDialogs: true });
+  await eo.goto(base + '/#admin', { waitUntil: 'load' });
+  await eo.waitForSelector('#loginBtn', { visible: true }); await eo.click('#loginBtn');
+  await eo.waitForSelector('#settingsPanel', { visible: true, timeout: 15000 }); await settle(600);
+  await eo.click('[data-settings-section-target="exam-file"]'); await settle(400);
+  const setE = async (pg, id, v) => { await pg.$eval('#' + id, (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v); };
+  ok('حقل التاريخ في «إضافة امتحان» تقويم (input date)', (await eo.$eval('#manualDate', e => e.type)) === 'date');
+  ok('حقل الفترة في «إضافة امتحان» يُعرض من اليسار لليمين مثل بند التعديل', (await eo.$eval('#manualPeriod', e => getComputedStyle(e).direction)) === 'ltr');
+  const day16 = new Date(2026, 11, 16).getDay();
+  await setE(eo, 'manualDate', '2026-12-16');
+  ok('اختيار التاريخ يملأ اسم اليوم تلقائيًا (الأربعاء)', (await eo.$eval('#manualDay', e => e.value)) === 'الأربعاء' && day16 === 3);
+  await setE(eo, 'manualDay', 'يوم مخصص'); await setE(eo, 'manualDate', '2026-12-17');
+  ok('اسم يوم كتبه المستخدم لا يُستبدل تلقائيًا', (await eo.$eval('#manualDay', e => e.value)) === 'يوم مخصص');
+  const addManual = async (code, period, hall) => {
+    await setE(eo, 'manualCourseCode', code); await setE(eo, 'manualCourseName', 'مقرر ' + code); await setE(eo, 'manualSection', '1');
+    await setE(eo, 'manualDay', 'الأربعاء'); await setE(eo, 'manualDate', '2026-12-16'); await setE(eo, 'manualPeriod', period); await setE(eo, 'manualStudents', '10'); await setE(eo, 'manualHall', hall);
+    await eo.click('#addManualExamBtn'); await settle(900);
+    return eo.$eval('#manualExamStatus', e => e.textContent);
+  };
+  const st1 = await addManual('EARLY1', '04:55 - 05:15', 'Z9');
+  ok('الفترة 04:55 - 05:15 تُسجَّل صباحًا كما كُتبت (24 ساعة)', /04:55 - 05:15/.test(st1), st1);
+  const st2 = await addManual('EARLY2', '4:55 - 5:15', 'Z8');
+  ok('«4:55 - 5:15» بلا صفر بادئ تبقى مسائية (16:55 - 17:15) وتُعرض بوضوح', /16:55 - 17:15/.test(st2), st2);
+  await eo.evaluate(() => { location.hash = '#display'; }); await settle(1200);
+  const halls5 = await eo.$$eval('#hallSelect option', o => o.map(x => x.value).filter(Boolean));
+  ok('الساعة 05:08: القاعة Z9 (04:55 - 05:15) تظهر في قائمة القاعات، وZ8 المسائية لا تظهر', halls5.includes('Z9') && !halls5.includes('Z8'), halls5.join(','));
+  await eo.select('#hallSelect', 'Z9'); await eo.waitForSelector('#examView', { visible: true, timeout: 10000 });
+  ok('تُفتح القاعة Z9 ويظهر مقرر الامتحان الصباحي', /EARLY1/.test(await eo.$eval('#courseCards', e => e.innerText)));
+
+  // العام الأكاديمي
+  await eo.evaluate(() => { location.hash = '#admin'; }); await settle(800);
+  await eo.waitForSelector('#loginBtn', { visible: true, timeout: 10000 }); await eo.click('#loginBtn');
+  await eo.waitForSelector('#settingsPanel', { visible: true, timeout: 15000 }); await settle(600);
+  await eo.click('[data-settings-section-target="exam-file"]'); await settle(300);
+  await eo.select('#semesterSelect', 'ربيع'); await setE(eo, 'academicYearInput', '2026 - 2025'); await eo.click('#saveTermBtn'); await settle(600);
+  const ay1 = await eo.evaluate(() => ({ ls: localStorage.getItem('finalExamTimer.academicYear'), field: document.getElementById('academicYearInput').value, title: document.getElementById('pageTitle').textContent, year: document.getElementById('academicYearTitle').textContent }));
+  ok('«2026 - 2025» يُحفظ «2025 - 2026» ويُصحَّح الحقل', ay1.ls === '2025 - 2026' && ay1.field === '2025 - 2026', JSON.stringify(ay1));
+  ok('ربيع 2025 - 2026 يظهر «ربيع 2026» والعام صحيحًا في الشاشة الرئيسية', /ربيع 2026/.test(ay1.title) && /2025 - 2026/.test(ay1.year), JSON.stringify(ay1));
+  await eo.select('#semesterSelect', 'خريف'); await setE(eo, 'academicYearInput', '2026/2027'); await eo.click('#saveTermBtn'); await settle(600);
+  const ay2 = await eo.evaluate(() => ({ ls: localStorage.getItem('finalExamTimer.academicYear'), title: document.getElementById('pageTitle').textContent }));
+  ok('الخريف يأخذ السنة الأولى: «2026/2027» → «خريف 2026» و«2026 - 2027»', ay2.ls === '2026 - 2027' && /خريف 2026/.test(ay2.title) && !/2027\)/.test(ay2.title), JSON.stringify(ay2));
+  const wBeforeBad = (await L.writes(eo)).filter(x => x[1] === 'settings/config').length;
+  await setE(eo, 'academicYearInput', '2026 - 2028'); await eo.click('#saveTermBtn'); await settle(500);
+  const ay3 = await eo.evaluate(() => localStorage.getItem('finalExamTimer.academicYear'));
+  ok('سنتان غير متتاليتين تُرفضان ولا تُحفظان', ay3 === '2026 - 2027' && (await L.writes(eo)).filter(x => x[1] === 'settings/config').length === wBeforeBad, ay3);
+
+  // تحرير بيانات الامتحانات: حقل التاريخ تقويم ويحدّث اسم اليوم
+  await eo.click('[data-settings-section-target="exam-file"]'); await settle(300);
+  const dateOpts = await eo.$$eval('#editDateSelect option', o => o.map(x => x.value).filter(Boolean));
+  await eo.select('#editDateSelect', dateOpts.includes('2026-12-16') ? '2026-12-16' : dateOpts[0]); await settle(300);
+  const hallOpts2 = await eo.$$eval('#editHallSelect option', o => o.map(x => x.value).filter(Boolean));
+  await eo.select('#editHallSelect', hallOpts2.includes('Z9') ? 'Z9' : hallOpts2[0]); await settle(500);
+  const ed = await eo.$eval('.edit-row-card input[data-field="التاريخ"]', e => ({ type: e.type, value: e.value }));
+  ok('حقل التاريخ عند التعديل تقويم بقيمة YYYY-MM-DD', ed.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(ed.value), JSON.stringify(ed));
+  await eo.$eval('.edit-row-card input[data-field="التاريخ"]', e => { e.value = '2026-12-19'; e.dispatchEvent(new Event('change', { bubbles: true })); });
+  ok('تغيير التاريخ عند التعديل يحدّث اسم اليوم (السبت)', (await eo.$eval('.edit-row-card input[data-field="اليوم"]', e => e.value)) === 'السبت');
+  await eo.click('#saveEditsBtn'); await settle(900);
+  const rowsAfter = JSON.parse((await L.dbGet(eo, 'examData/main')).rowsJson);
+  ok('الحفظ يكتب التاريخ بصيغة YYYY-MM-DD', rowsAfter.some(r => r['التاريخ'] === '2026-12-19'), JSON.stringify(rowsAfter.filter(r => /^EARLY|Z9/.test(String(r['رمز المقرر']) + r['القاعة'])).slice(0, 1)));
+  await eo.__ctx.close();
+
+  // قيمة محفوظة بترتيب معكوس من قبل: تُعرض صحيحة دون إعادة حفظ
+  const revDocs = Object.assign({}, docs, { 'settings/config': Object.assign({}, docs['settings/config'], { semester: 'ربيع', academicYear: '2026 - 2025' }) });
+  const rv = await loginWith(browser, revDocs, 'dep@utas.test', P.dep);
+  await rv.evaluate(() => { location.hash = '#display'; }); await settle(800);
+  const rvTitle = await rv.evaluate(() => ({ t: document.getElementById('pageTitle').textContent, y: document.getElementById('academicYearTitle').textContent }));
+  ok('عام محفوظ معكوسًا (2026 - 2025) يظهر الفصل صحيحًا «ربيع 2026» والعام «2025 - 2026»', /ربيع 2026/.test(rvTitle.t) && /2025 - 2026/.test(rvTitle.y), JSON.stringify(rvTitle));
+  await rv.__ctx.close();
 
   await browser.close(); server.close();
   console.log(`\n${results.filter(Boolean).length}/${results.length} اختبارًا ناجحًا`);

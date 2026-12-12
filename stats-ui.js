@@ -10,6 +10,7 @@
   'use strict';
   const S = root.UTASStats, M = root.UTASReportModel, H = root.UTASReportHTML, X = root.UTASReportXLSX, Pg = root.UTASReportPaginate, PW = root.UTASPdfWriter;
   const U = {};
+  const I = root.UTASI18N || null;
   let app = null, host = null;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"'`]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]));
 
@@ -122,7 +123,7 @@
       <p class="st-note">يعتمد التقرير على عوامل التصفية أعلاه. اختر نوع التقرير ثم عدّل الأقسام إن لزم.</p>
       <div class="st-presets" role="radiogroup" aria-label="نوع التقرير">${presets.map(([k, p]) => `<label class="st-preset${r.preset === k ? ' on' : ''}"><input type="radio" name="stPreset" value="${k}" ${r.preset === k ? 'checked' : ''}><b>${esc(p.label)}</b><span>${esc(p.hint)}</span></label>`).join('')}</div>
       <fieldset class="st-sections"><legend>أقسام التقرير</legend>${secKeys.map(k => `<label><input type="checkbox" data-sec="${k}" ${r.sections[k] ? 'checked' : ''}> ${esc(M.SECTION_LABELS[k])}</label>`).join('')}</fieldset>
-      <div class="st-row"><label>عنوان التقرير<input type="text" data-r="title" maxlength="120" value="${esc(r.title)}"></label>
+      <div class="st-row"><label>عنوان التقرير<input type="text" data-r="title" maxlength="120" value="${esc(titleShown(r.title))}"></label>
         <label>اتجاه الصفحة<select data-r="orientation">${opt('portrait', 'طولي', r.orientation === 'portrait')}${opt('landscape', 'عرضي', r.orientation === 'landscape')}</select></label></div>
       <div class="st-actions">${can('exportPdf') ? '<button type="button" class="st-btn primary" data-act="pdf">معاينة التقرير (PDF)</button>' : ''}${can('exportXlsx') ? '<button type="button" class="st-btn" data-act="xlsx">تنزيل Excel</button>' : ''}</div>
       <p class="st-status" role="status" aria-live="polite"></p>
@@ -323,14 +324,20 @@
   function onInput(ev) {
     const el = ev.target;
     if (el.dataset.f === 'course') { clearTimeout(courseTimer); courseTimer = setTimeout(() => { state.filters.course = el.value; state.limits = {}; recompute(); render(); }, 350); }
-    else if (el.dataset.r === 'title') state.rep.title = el.value;
+    else if (el.dataset.r === 'title') {
+      const lab = M.PRESETS[state.rep.preset].label;
+      state.rep.title = (I && I.lang() === 'en' && el.value === I.tr(lab)) ? lab : el.value;   // العنوان الافتراضي يبقى بالعربية داخليًا
+    }
   }
 
   // ------------------------------------------------------------------ واجهة الوحدة
+  /** العنوان الافتراضي يُعرض مترجمًا في الواجهة الإنجليزية دون تغيير ما هو مخزَّن. */
+  function titleShown(v) { return I && Object.keys(M.PRESETS).some(k => M.PRESETS[k].label === v) ? I.t(v) : v; }
   U.init = function (appApi) {
     app = appApi; host = document.getElementById('statsRoot');
     if (!host) return; loadThreshold();
     host.addEventListener('click', onClick); host.addEventListener('change', onChange); host.addEventListener('input', onInput);
+    if (I) I.onChange(() => { if (state.loaded && app.isAdmin() && host.offsetParent) { try { closeOverlay(); } catch (e) { /* ignore */ } render(); } });
   };
   U.onShow = function () { if (app && app.isAdmin()) load(false); };
   U.onAdminReady = function () { if (host && host.closest('.settings-section.active')) load(false); };

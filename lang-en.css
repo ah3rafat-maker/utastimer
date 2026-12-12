@@ -1,0 +1,44 @@
+/* lang-en.css — تعديلات الاتجاه عند التبديل إلى الإنجليزية (يسار ← يمين). تُحمَّل دائمًا ولا تعمل إلا حين يكون <html dir="ltr"> */
+html[dir="ltr"]{--dir:ltr}
+html[dir="rtl"]{--dir:rtl}
+
+/* ---------- الصفحة الرئيسية والقاعة ---------- */
+html[dir="ltr"] .course-card{text-align:left}
+html[dir="ltr"] .edit-row-title{text-align:left}
+html[dir="ltr"] .home-btn .home-icon{margin-left:0;margin-right:6px}
+html[dir="ltr"] .exam-view .total-students-card,
+html[dir="ltr"] .multi-course .total-students-card,
+html[dir="ltr"] .many-courses .total-students-card{left:auto!important;right:0!important}
+html[dir="ltr"] .absence-summary-card,
+html[dir="ltr"] .exam-view.timer-position-top .absence-summary-card{right:auto!important;left:0!important}
+html[dir="ltr"] .support-hall-table .support-hall-merged{border-left:0!important;border-right:1px solid #E6EEF7!important}
+
+/* ---------- لوحة الإدارة ---------- */
+html[dir="ltr"] .settings-nav-btn,
+html[dir="ltr"] #adminPage .settings-nav-btn{text-align:left}
+html[dir="ltr"] .settings-card > .primary-btn,
+html[dir="ltr"] .settings-card > .secondary-btn,
+html[dir="ltr"] .settings-card > .danger-btn{margin-left:auto!important;margin-right:0!important}
+html[dir="ltr"] .staff-row .who .mail{text-align:left}
+html[dir="ltr"] .staff-login-form input::placeholder,
+html[dir="ltr"] #adminPage .login-card input::placeholder{text-align:left}
+html[dir="ltr"] #adminPage .perm-table tbody th{text-align:left}
+
+/* ---------- الإحصائيات ---------- */
+html[dir="ltr"] .st-bul li{padding-right:0;padding-left:16px}
+html[dir="ltr"] .st-bul li:before{right:auto;left:0}
+html[dir="ltr"] .st .hb .trk{background-image:linear-gradient(to right,var(--grid) 1px,transparent 1px);border-right:0;border-left:1px solid #9AA4B6}
+html[dir="ltr"] .st .hb .fill{right:auto;left:0;border-radius:0 4px 4px 0}
+html[dir="ltr"] .st .hb .ref{border-right:0;border-left:1.5px dashed var(--muted)}
+html[dir="ltr"] .st .keys i{margin-left:0;margin-right:5px}
+html[dir="ltr"] .st .legend i{margin-left:0;margin-right:6px}
+html[dir="ltr"] .st table.dt td.r{text-align:left}
+html[dir="ltr"] .st-notes li{border-right:1px solid var(--line);border-left:5px solid var(--blue)}
+html[dir="ltr"] .st-notes li.error{border-right-color:var(--line);border-left-color:var(--orange)}
+html[dir="ltr"] .st .hb .lab{padding:2px 8px 2px 0}
+
+/* ---------- الرأس: الشعار على اليمين دائمًا (مهما كانت اللغة) ----------
+   الشبكة نفسها تبقى rtl فيبقى الشعار يمينًا والتاريخ والأزرار يسارًا، بينما نصوص كل خانة تتبع اتجاه اللغة */
+html[dir="ltr"] .main-header{direction:rtl}
+html[dir="ltr"] .main-header > *{direction:ltr}
+html[dir="ltr"] .main-header .header-controls{direction:rtl!important}
