@@ -444,7 +444,7 @@ body.admin-mode .admin-copyright{position:fixed}
 .app-modal{
   position:fixed;
   inset:0;
-  z-index:9999;
+  z-index:20000;   /* فوق طبقة معاينة التقارير (.st-overlay = 9999) كي يظهر تنبيه الخمول دائمًا */
   display:grid;
   place-items:center;
   background:rgba(15,23,42,.34);
@@ -2116,3 +2116,46 @@ button#earlyEndBtn.early-end-btn::before{
   margin:0!important;
   padding:0!important;
 }
+
+/* ===== الأدوار: تسجيل دخول الأعضاء، إدارة الحسابات، ملاحظات اللجنة ===== */
+.login-divider{display:flex;align-items:center;gap:10px;margin:16px 0 12px;color:var(--muted);font-weight:700;font-size:14px}
+.login-divider::before,.login-divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.staff-login-form{display:flex;flex-direction:column;gap:10px}
+.staff-login-form input{height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:#fff;box-sizing:border-box;color:var(--ink);font-weight:700;font-size:16px;text-align:left}
+.staff-login-form input::placeholder{text-align:right}
+.login-error{color:#B42318;min-height:1.4em;margin:0;font-weight:700}
+.admin-identity{display:inline-block;margin-inline-start:10px;padding:2px 12px;border-radius:999px;background:#EAF0FB;color:var(--ink);font-size:.78em;font-weight:700}
+.admin-identity:empty{display:none}
+.support-logout-btn{border:0;border-radius:12px;background:#FEE2E2;color:#991B1B;padding:8px 14px;font-family:inherit;font-weight:700;cursor:pointer;height:auto}
+.support-logout-btn:hover{background:#FECACA}
+.code-row{display:flex;gap:8px;align-items:center}
+.code-row input{flex:1;min-width:0;text-align:left}
+.code-row .secondary-btn{white-space:nowrap;height:44px}
+.settings-form-grid:not(.two-cols){display:grid;gap:12px}
+.note-details-label{display:block;margin-top:12px;font-weight:700;color:var(--ink)}
+.note-details-label textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit;font-weight:600;font-size:16px;resize:vertical;min-height:84px}
+.notes-list{display:flex;flex-direction:column;gap:14px;margin-top:14px}
+.notes-day{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#fff}
+.notes-day>h3{margin:0;padding:10px 14px;background:#EAF0FB;color:var(--ink);font-size:16px}
+.notes-day-period{padding:8px 14px 2px;font-weight:800;color:#29338E}
+.note-row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:10px 14px;border-top:1px solid #EEF2F8}
+.note-type{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:800;background:#FFF1E6;color:#B4470F;white-space:nowrap}
+.note-type.t-cheating{background:#FDE8E8;color:#9B1C1C}
+.note-type.t-other{background:#EEF2F8;color:#334155}
+.note-body{font-weight:600;color:var(--ink);line-height:1.7;overflow-wrap:anywhere}
+.note-meta{display:block;color:var(--muted);font-size:13px;font-weight:700}
+.note-actions{display:flex;gap:6px}
+.note-actions button{border:0;border-radius:10px;padding:6px 10px;font-family:inherit;font-weight:700;cursor:pointer;background:#EAF0FB;color:var(--ink)}
+.note-actions .danger-btn{background:#FEE2E2;color:#991B1B}
+.staff-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;background:#F1F6FE;border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.staff-row.is-disabled{opacity:.62}
+.staff-row .who{display:flex;flex-direction:column;gap:3px;min-width:0}
+.staff-row .who strong{color:var(--ink);overflow-wrap:anywhere}
+.staff-row .who span,.staff-row .who em{color:var(--muted);font-size:13px;font-style:normal;font-weight:700;overflow-wrap:anywhere}
+.staff-row .who .mail{direction:ltr;text-align:right}
+.staff-row .ops{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.staff-row .ops button{border:0;border-radius:10px;padding:7px 12px;font-family:inherit;font-weight:700;cursor:pointer;background:#EAF0FB;color:var(--ink)}
+.staff-row .ops .danger-btn{background:#FEE2E2;color:#991B1B}
+.staff-badge{display:inline-block;padding:2px 10px;border-radius:999px;background:#E3F6F3;color:#0B6B60;font-size:12px;font-weight:800}
+.staff-badge.off{background:#EEF2F8;color:#475569}
+@media(max-width:700px){.note-row{grid-template-columns:1fr}.staff-row{grid-template-columns:1fr}.staff-row .ops{justify-content:flex-start}}
