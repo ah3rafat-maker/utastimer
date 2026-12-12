@@ -1,15 +1,17 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { handle, OWNER_EMAIL } = require('../lib/staff-core.js');
+const { handle, OWNER_EMAIL, roleCanManage } = require('../lib/staff-core.js');
 
 function makeEnv() {
   const staff = new Map(), users = new Map(), logs = []; let uid = 1; const revoked = [];
+  const state = { perms: null, permsFail: false };
   const tokens = new Map();
   const deps = {
     now: () => 1800000000000,
     verifyIdToken: async t => { if (!tokens.has(t)) throw new Error('bad token'); return tokens.get(t); },
     getStaff: async e => staff.has(e) ? JSON.parse(JSON.stringify(staff.get(e))) : null,
+    getPerms: async () => { if (state.permsFail) throw new Error('firestore down'); return state.perms ? JSON.parse(JSON.stringify(state.perms)) : null; },
     setStaff: async (e, d) => { staff.set(e, JSON.parse(JSON.stringify(d))); },
     deleteStaff: async e => { staff.delete(e); },
     getUserByEmail: async e => users.get(e) || null,
@@ -22,7 +24,7 @@ function makeEnv() {
   const ownerTok = 'tok-owner'; tokens.set(ownerTok, { email: OWNER_EMAIL, email_verified: true, firebase: { sign_in_provider: 'google.com' }, auth_time: 1799999000 });
   const call = (token, body, method = 'POST') => handle({ method, headers: token ? { authorization: 'Bearer ' + token } : {}, body }, deps);
   const addTok = (name, email, provider, extra) => { tokens.set(name, Object.assign({ email, email_verified: true, firebase: { sign_in_provider: provider }, auth_time: 1799999500 }, extra || {})); return name; };
-  return { staff, users, logs, revoked, tokens, deps, call, ownerTok, addTok };
+  return { staff, users, logs, revoked, tokens, deps, call, ownerTok, addTok, state };
 }
 const NEW = { action: 'create', email: 'Dean@Utas.edu.om', name: '  د. عميد  الكلية ', role: 'dean', password: 'Str0ng-Code-42' };
 
@@ -133,4 +135,45 @@ test('حذف: يحذف المستخدم ومستند الدور ويُسجَّل
   assert.equal(r.status, 200); assert.equal(e.users.size, 0); assert.equal(e.staff.size, 0);
   assert.equal((await e.call(e.ownerTok, { action: 'delete', email: 'dean@utas.edu.om' })).status, 404);
   assert.ok(e.logs.some(l => l.action === 'حذف حساب'));
+});
+
+test('صلاحية «إدارة النظام»: الافتراضي لنائب الرئيس فقط، ويغيّرها مدير النظام لأي دور', async () => {
+  assert.equal(roleCanManage('deputy', null), true);
+  for (const r of ['chair', 'dean', 'member']) assert.equal(roleCanManage(r, null), false, r + ' افتراضيًا لا');
+  assert.equal(roleCanManage('deputy', { deputy_stats: true }), true, 'مستند قديم بلا مفتاح manage → الافتراضي');
+  assert.equal(roleCanManage('deputy', { deputy_manage: false }), false);
+  assert.equal(roleCanManage('member', { member_manage: true }), true);
+  assert.equal(roleCanManage('member', { member_manage: 'true' }), false, 'غير المنطقي لا يُعتدّ به');
+  assert.equal(roleCanManage('owner', {}), false, 'المالك لا يمرّ من هنا (Google فقط)');
+});
+
+test('الخادم يقرأ صلاحية manage: نائب مسحوبة منه ممنوع، وعضو ممنوحة له مسموح، والمالك دائمًا', async () => {
+  const e = makeEnv();
+  const mk = (email, role) => { e.staff.set(email, { email, role, name: role, disabled: false, tokensValidAfter: 0 }); return e.addTok('t-' + role, email, 'password'); };
+  const dep = mk('dep@utas.edu.om', 'deputy'), mem = mk('mem@utas.edu.om', 'member'), chair = mk('chair@utas.edu.om', 'chair');
+  const body = i => ({ ...NEW, email: `x${i}@utas.edu.om` });
+  // بلا مستند صلاحيات: الافتراضي
+  assert.equal((await e.call(dep, body(1))).status, 200);
+  assert.equal((await e.call(mem, body(2))).status, 403);
+  assert.equal((await e.call(chair, body(3))).status, 403);
+  // المدير يسحبها من النائب ويمنحها للعضو
+  e.state.perms = { deputy_manage: false, member_manage: true, chair_manage: false };
+  assert.equal((await e.call(dep, body(4))).status, 403, 'النائب بلا صلاحية');
+  assert.equal((await e.call(mem, body(5))).status, 200, 'العضو بصلاحية');
+  assert.equal((await e.call(chair, body(6))).status, 403);
+  assert.equal((await e.call(e.ownerTok, body(7))).status, 200, 'المدير دائمًا');
+  // حماية المالك والنفس تبقى حتى مع الصلاحية
+  assert.equal((await e.call(mem, { action: 'update', email: OWNER_EMAIL, disabled: true })).status, 403);
+  assert.equal((await e.call(mem, { action: 'delete', email: 'mem@utas.edu.om' })).status, 403);
+  assert.equal((await e.call(mem, { action: 'update', email: 'mem@utas.edu.om', role: 'deputy' })).status, 403);
+});
+
+test('تعذّر قراءة الصلاحيات يوقف الطلب ولا يمنح صلاحية (الفشل مغلق)', async () => {
+  const e = makeEnv();
+  e.staff.set('dep@utas.edu.om', { email: 'dep@utas.edu.om', role: 'deputy', name: 'ن', disabled: false, tokensValidAfter: 0 });
+  const dep = e.addTok('t-dep', 'dep@utas.edu.om', 'password');
+  e.state.permsFail = true;
+  await assert.rejects(() => e.call(dep, NEW));
+  assert.equal(e.users.size, 0);
+  assert.equal((await e.call(e.ownerTok, NEW)).status, 200, 'المالك لا يحتاج قراءة الجدول');
 });

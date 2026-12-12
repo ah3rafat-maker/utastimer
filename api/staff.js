@@ -25,6 +25,7 @@ function makeDeps() {
     now: () => Date.now(),
     verifyIdToken: token => auth.verifyIdToken(token, true),
     getStaff: async email => { const s = await staff(email).get(); return s.exists ? s.data() : null; },
+    getPerms: async () => { const p = await db.collection('settings').doc('permissions').get(); return p.exists ? p.data() : null; },
     setStaff: (email, data) => staff(email).set(data),
     deleteStaff: email => staff(email).delete(),
     getUserByEmail: async email => { try { return await auth.getUserByEmail(email); } catch (e) { if (e && e.code === 'auth/user-not-found') return null; throw e; } },

@@ -7,11 +7,12 @@ rules_version = '2';
 //
 //  الأدوار:
 //   - مدير النظام (owner)   : حساب Google المحدّد في owner() أدناه؛ كل الصلاحيات ولا يُحذف.
-//   - نائب الرئيس (deputy)  : كل الصلاحيات عدا إدارة/حذف مدير النظام (حساب بريد + رمز).
+//   - نائب الرئيس (deputy)  : افتراضيًا كل الصلاحيات عدا إدارة/حذف مدير النظام (حساب بريد + رمز).
 //   - رئيس اللجنة (chair)   : الاطلاع على الإحصائيات والتقارير فقط (افتراضيًا).
 //   - عميد الكلية (dean)    : الاطلاع على الإحصائيات والتقارير فقط (افتراضيًا).
 //   - عضو اللجنة (member)   : كتابة ملاحظات اللجنة وقراءتها فقط (افتراضيًا).
-//   ويضبط مدير النظام صلاحيات هذه الأدوار من الواجهة (settings/permissions): الإحصائيات، وقراءة الملاحظات وكتابتها.
+//   ويضبط مدير النظام وحده صلاحيات هذه الأدوار من الواجهة (settings/permissions): الإحصائيات، وقراءة الملاحظات وكتابتها،
+//   و«إدارة النظام والحسابات والإعدادات» (manage؛ افتراضيًا لنائب الرئيس فقط، ولا تشمل حساب المدير نفسه).
 //   حسابات الأدوار غير المدير: Firebase Authentication (بريد + رمز) يُنشئها ويعدّلها الخادم
 //   (api/staff.js) فقط، ودورها في staff/{email} لا يستطيع أي عميل الكتابة فيه.
 //   - لجنة الدعم (رمز)      : جلسة مجهولة أُنشئت بعد إدخال رمز صحيح؛ يُتحقَّق من الرمز هنا.
@@ -52,18 +53,20 @@ service cloud.firestore {
 
     function staffRole() { return get(staffPath()).data.role; }
 
-    // المدير + نائب الرئيس: كل أعمال الإدارة (الجدول، الإعدادات، القاعات، السجل، الحسابات)
-    function isManager() { return isOwner() || (isPasswordStaff() && staffRole() == 'deputy'); }
+    // المدير + كل دور منحه مدير النظام صلاحية «إدارة النظام والحسابات والإعدادات» (افتراضيًا نائب الرئيس فقط):
+    // كل أعمال الإدارة (الجدول، الإعدادات، القاعات، السجل، الحسابات). وحده المدير يعدّل هذه الصلاحية (settings/permissions).
+    function isManager() { return isOwner() || hasPerm('manage'); }
 
     // ---- صلاحيات الأدوار (يضبطها مدير النظام من الواجهة في settings/permissions بمفاتيح مسطّحة مثل chair_stats)
     function permsPath() { return /databases/$(database)/documents/settings/permissions; }
 
     // الافتراضي حين لا تُضبط (يطابق PERM_DEFAULTS في app.js): الإحصائيات لنائب الرئيس والرئيس والعميد،
-    // قراءة الملاحظات للجميع، وكتابتها لنائب الرئيس وعضو اللجنة.
+    // قراءة الملاحظات للجميع، وكتابتها لنائب الرئيس وعضو اللجنة، وإدارة النظام لنائب الرئيس وحده.
     function permDefault(role, key) {
       return key == 'notesRead'
         || (key == 'notesWrite' && role in ['deputy', 'member'])
-        || (key == 'stats' && role in ['deputy', 'chair', 'dean']);
+        || (key == 'stats' && role in ['deputy', 'chair', 'dean'])
+        || (key == 'manage' && role == 'deputy');
     }
 
     // صلاحية حساب عضو (بريد + رمز) بحسب دوره
@@ -127,11 +130,13 @@ service cloud.firestore {
     }
 
     // صلاحيات الأدوار: يقرؤها المدير والأعضاء (لتطبيقها في الواجهة)، ويكتبها مدير النظام (Google) فقط.
-    // يجب أن تحوي كل المفاتيح العشرين بقيم منطقية فقط.
+    // يجب أن تحوي المفاتيح العشرين الأساسية بقيم منطقية فقط، ومفاتيح *_manage الأربعة اختيارية (توافقًا مع مستند محفوظ سابقًا).
     function validPerms(d) {
-      return d.keys().hasOnly(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite', 'updatedAtMs', 'updatedBy'])
+      return d.keys().hasOnly(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite', 'deputy_manage', 'chair_manage', 'dean_manage', 'member_manage', 'updatedAtMs', 'updatedBy'])
         && d.keys().hasAll(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite'])
         && d.deputy_stats is bool && d.deputy_exportPdf is bool && d.deputy_exportXlsx is bool && d.deputy_notesRead is bool && d.deputy_notesWrite is bool && d.chair_stats is bool && d.chair_exportPdf is bool && d.chair_exportXlsx is bool && d.chair_notesRead is bool && d.chair_notesWrite is bool && d.dean_stats is bool && d.dean_exportPdf is bool && d.dean_exportXlsx is bool && d.dean_notesRead is bool && d.dean_notesWrite is bool && d.member_stats is bool && d.member_exportPdf is bool && d.member_exportXlsx is bool && d.member_notesRead is bool && d.member_notesWrite is bool
+        && (!('deputy_manage' in d) || d.deputy_manage is bool) && (!('chair_manage' in d) || d.chair_manage is bool)
+        && (!('dean_manage' in d) || d.dean_manage is bool) && (!('member_manage' in d) || d.member_manage is bool)
         && (!('updatedAtMs' in d) || d.updatedAtMs is number)
         && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 254));
     }

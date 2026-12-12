@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=86" />
-  <link rel="stylesheet" href="stats.css?v=86" />
-  <script src="i18n-en.js?v=86"></script>
-  <script src="i18n.js?v=86"></script>
-  <link rel="stylesheet" href="admin.css?v=86" />
-  <link rel="stylesheet" href="lang-en.css?v=86" />
+  <link rel="stylesheet" href="style.css?v=87" />
+  <link rel="stylesheet" href="stats.css?v=87" />
+  <script src="i18n-en.js?v=87"></script>
+  <script src="i18n.js?v=87"></script>
+  <link rel="stylesheet" href="admin.css?v=87" />
+  <link rel="stylesheet" href="lang-en.css?v=87" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -118,19 +118,19 @@
     <section id="settingsPanel" class="hidden">
       <div class="settings-layout settings-layout-v70">
         <aside class="settings-sidebar" aria-label="أقسام الإعدادات">
-          <button class="settings-nav-btn active" type="button" data-settings-section-target="exam-file" data-roles="owner,deputy">ملف الامتحانات</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="timer-alerts" data-roles="owner,deputy">المؤقت والتنبيهات</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="attendance" data-roles="owner,deputy">تسجيل الغياب</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="hall-management" data-roles="owner,deputy">إدارة القاعات</button>
+          <button class="settings-nav-btn active" type="button" data-settings-section-target="exam-file" data-perm="manage">ملف الامتحانات</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="timer-alerts" data-perm="manage">المؤقت والتنبيهات</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="attendance" data-perm="manage">تسجيل الغياب</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="hall-management" data-perm="manage">إدارة القاعات</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="statistics" data-perm="stats">الإحصائيات والتقارير</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="committee-notes" data-perm="notesAny">ملاحظات اللجنة</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="archive-log" data-roles="owner,deputy">السجل والأرشيف</button>
-          <button class="settings-nav-btn" type="button" data-settings-section-target="platform" data-roles="owner,deputy">إدارة المنصة</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="archive-log" data-perm="manage">السجل والأرشيف</button>
+          <button class="settings-nav-btn" type="button" data-settings-section-target="platform" data-perm="manage">إدارة المنصة</button>
         </aside>
 
         <div class="settings-content settings-content-v70">
 
-          <section class="settings-section active" data-settings-section="exam-file" data-roles="owner,deputy">
+          <section class="settings-section active" data-settings-section="exam-file" data-perm="manage">
             <section class="admin-card settings-card compact-card">
               <h2>الفصل الدراسي والعام الأكاديمي</h2>
               <div class="settings-form-grid two-cols">
@@ -222,7 +222,7 @@
             </section>
           </section>
 
-          <section class="settings-section" data-settings-section="timer-alerts" data-roles="owner,deputy">
+          <section class="settings-section" data-settings-section="timer-alerts" data-perm="manage">
             <section class="admin-card settings-card compact-card">
               <h2>موضع المؤقت</h2>
               <p class="soft-note">اختر ترتيب عناصر شاشة القاعة. الوضع الأسفل هو الوضع الحالي، أما الوضع الأعلى فيضع المؤقت أسفل بيانات القاعة مباشرة.</p>
@@ -245,7 +245,7 @@
             </section>
           </section>
 
-          <section class="settings-section" data-settings-section="attendance" data-roles="owner,deputy">
+          <section class="settings-section" data-settings-section="attendance" data-perm="manage">
             <section class="admin-card settings-card compact-card">
               <h2>إعدادات تسجيل الغياب</h2>
               <label>وقت تسجيل الغياب بعد بداية الاختبار (بالدقائق)
@@ -256,7 +256,7 @@
             </section>
           </section>
 
-          <section class="settings-section" data-settings-section="hall-management" data-roles="owner,deputy">
+          <section class="settings-section" data-settings-section="hall-management" data-perm="manage">
             <section class="admin-card hall-locks-card settings-card">
               <h2>إدارة القاعات المفتوحة</h2>
               <p class="soft-note">يمكن تحرير القاعة إذا بقيت مفتوحة على جهاز آخر بسبب إغلاق المتصفح أو انقطاع الاتصال.</p>
@@ -292,7 +292,7 @@
             </section>
           </section>
 
-          <section class="settings-section" data-settings-section="archive-log" data-roles="owner,deputy">
+          <section class="settings-section" data-settings-section="archive-log" data-perm="manage">
             <section class="admin-card settings-card compact-card">
               <h2>السجل والأرشيف</h2>
               <p class="soft-note">يعرض هذا القسم آخر العمليات التي تمت داخل صفحة الإعدادات مع التاريخ واسم المستخدم.</p>
@@ -300,7 +300,7 @@
             </section>
           </section>
 
-          <section class="settings-section" data-settings-section="platform" data-roles="owner,deputy">
+          <section class="settings-section" data-settings-section="platform" data-perm="manage">
             <section class="admin-card settings-card compact-card">
               <h2>حسابات الإدارة واللجنة</h2>
               <div class="settings-form-grid two-cols">
@@ -500,15 +500,15 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=86"></script>
+  <script src="firebase-config.js?v=87"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="stats-engine.js?v=86"></script>
-  <script src="report-model.js?v=86"></script>
-  <script src="report-html.js?v=86"></script>
-  <script src="report-paginate.js?v=86"></script>
-  <script src="pdf-writer.js?v=86"></script>
-  <script src="report-xlsx.js?v=86"></script>
-  <script src="stats-ui.js?v=86"></script>
-  <script src="app.js?v=86"></script>
+  <script src="stats-engine.js?v=87"></script>
+  <script src="report-model.js?v=87"></script>
+  <script src="report-html.js?v=87"></script>
+  <script src="report-paginate.js?v=87"></script>
+  <script src="pdf-writer.js?v=87"></script>
+  <script src="report-xlsx.js?v=87"></script>
+  <script src="stats-ui.js?v=87"></script>
+  <script src="app.js?v=87"></script>
 </body>
 </html>

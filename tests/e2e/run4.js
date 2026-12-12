@@ -90,6 +90,7 @@ const settle = ms => L.sleep(ms || 500);
   const rows0 = await o.$$eval('#staffList .staff-row', r => r.map(x => x.innerText));
   ok('قائمة الحسابات تعرض المالك + كل الحسابات', rows0.length === 1 + 8 && rows0[0].includes(OWNER_NAME), String(rows0.length));
   ok('صف المالك بلا أزرار تعديل/حذف', (await o.$$eval('#staffList .staff-row:first-child button', b => b.length)) === 0);
+  ok('صف المالك بلا عبارة «لا يمكن تعديله أو حذفه»', !/لا يمكن تعديله|Cannot be edited/.test(rows0[0]) && !/لا يمكن تعديله/.test(await o.$eval('#staffList', e => e.innerText)));
   ok('لا بريد الأدمن القديم/حقل newAdminEmail في الصفحة', !(await o.$('#newAdminEmail')) && !(await o.$('#addAdminBtn')));
 
   // رمز ضعيف يُرفض في المتصفح قبل أي طلب
@@ -344,6 +345,10 @@ const settle = ms => L.sleep(ms || 500);
   ok('الافتراضي: الرئيس يرى الإحصائيات ويصدّر، والعضو بلا إحصائيات', (await cb(po, 'chair_stats')).c && (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c);
   ok('الافتراضي: العضو يكتب الملاحظات، والعميد لا يكتبها', (await cb(po, 'member_notesWrite')).c && !(await cb(po, 'dean_notesWrite')).c);
   ok('لا توجد أي خانة مقفلة في المصفوفة (كل الخانات قابلة للتغيير)', (await po.$$eval('[data-perm-cb]', a => a.filter(e => e.disabled).length)) === 0);
+  ok('صف «إدارة النظام والحسابات والإعدادات» صف حقيقي: أربع خانات (نائب/رئيس/عميد/عضو) قابلة للتغيير', (await po.$$eval('#permMatrix .perm-row-manage input[data-perm-cb]', a => a.map(e => e.dataset.permCb + ':' + e.disabled).join(','))) === 'deputy_manage:false,chair_manage:false,dean_manage:false,member_manage:false');
+  ok('الافتراضي: الإدارة لنائب الرئيس وحده', (await cb(po, 'deputy_manage')).c && !(await cb(po, 'chair_manage')).c && !(await cb(po, 'dean_manage')).c && !(await cb(po, 'member_manage')).c);
+  ok('لا توجد خلايا «—» ثابتة في المصفوفة (كل الصفوف قابلة للتعديل)', (await po.$$eval('#permMatrix .perm-fixed.off', a => a.length)) === 0);
+  ok('عمود مدير النظام في صف الإدارة ✓ ثابت بلا خانة', (await po.$$eval('#permMatrix .perm-row-manage .fixed-col input', a => a.length)) === 0 && (await po.$$eval('#permMatrix .perm-row-manage .fixed-col .perm-fixed', a => a.length)) === 1);
   ok('التصدير غير مفعّل للعضو ما دامت إحصائياته مُلغاة، لكن خانته قابلة للنقر', !(await cb(po, 'member_exportPdf')).c && !(await cb(po, 'member_exportPdf')).d);
   ok('كتابة الملاحظات تُظهر عرضها مفعّلًا وقابلًا للتغيير', (await cb(po, 'member_notesRead')).c && !(await cb(po, 'member_notesRead')).d);
   await po.evaluate(() => document.querySelector('[data-perm-cb="member_exportPdf"]').click()); await settle(150);
@@ -359,7 +364,7 @@ const settle = ms => L.sleep(ms || 500);
   ok('عمود مدير النظام ثابت ✓ بلا خانات تحديد', (await po.$$eval('#permMatrix .fixed-col input', a => a.length)) === 0 && (await po.$$eval('#permMatrix tbody .fixed-col .perm-fixed', a => a.length)) === 6);
   await po.click('#resetPermsBtn'); await settle(150);
   ok('«استعادة الافتراضي» يعيد المصفوفة (دون حفظ)', (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c && (await cb(po, 'dean_stats')).c && !(await L.writes(po)).some(x => x[1] === 'settings/permissions'));
-  await po.evaluate(() => { document.querySelector('[data-perm-cb="member_stats"]').click(); document.querySelector('[data-perm-cb="member_exportPdf"]').click(); document.querySelector('[data-perm-cb="chair_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_notesRead"]').click(); });
+  await po.evaluate(() => { document.querySelector('[data-perm-cb="member_stats"]').click(); document.querySelector('[data-perm-cb="member_exportPdf"]').click(); document.querySelector('[data-perm-cb="chair_exportPdf"]').click(); document.querySelector('[data-perm-cb="dean_notesRead"]').click(); document.querySelector('[data-perm-cb="member_manage"]').click(); });
   await po.click('#savePermsBtn'); await settle(500);
   const pw1 = (await L.writes(po)).filter(x => x[1] === 'settings/permissions');
   ok('الحفظ يكتب مستندًا واحدًا في settings/permissions', pw1.length === 1 && pw1[0][0] === 'set', JSON.stringify(pw1.map(x => x[0])));
@@ -367,9 +372,12 @@ const settle = ms => L.sleep(ms || 500);
   ok('مفاتيح المستند ضمن قائمة القواعد وتحوي كل المفاتيح العشرين', subset(pk2, RK.permissions.only) && hasAll(pk2, RK.permissions.all) && RK.permissions.all.length === 20, pk2.join(','));
   ok('كل القيم منطقية، والبريد/الوقت مسجَّلان', RK.permissions.all.every(k => typeof pd[k] === 'boolean') && typeof pd.updatedAtMs === 'number' && pd.updatedBy === OWNER);
   ok('القيم المحفوظة تطابق ما ضُبط', pd.member_stats === true && pd.member_exportPdf === true && pd.chair_exportPdf === false && pd.chair_exportXlsx === true && pd.dean_notesRead === false && pd.dean_stats === true);
+  ok('المستند المحفوظ يحوي مفاتيح الإدارة الأربعة منطقية ومسموحة في القواعد', ['deputy', 'chair', 'dean', 'member'].every(r => typeof pd[r + '_manage'] === 'boolean') && pk2.length === 20 + 4 + 2 && subset(pk2, RK.permissions.only), pk2.join(','));
+  ok('قيم الإدارة المحفوظة: النائب نعم، العضو نعم (بعد منحه)، الرئيس والعميد لا', pd.deputy_manage === true && pd.member_manage === true && pd.chair_manage === false && pd.dean_manage === false);
   ok('رسالة تأكيد الحفظ + تسجيل في السجل', /تم حفظ الصلاحيات/.test(await po.$eval('#permsStatus', e => e.textContent)) && (await L.writes(po)).some(x => x[1].startsWith('operationLogs/') && /صلاحيات/.test(JSON.stringify(x[2]))));
   const saved = await L.dbGet(po, 'settings/permissions');
-  const docsP = Object.assign({}, docs, { 'settings/permissions': saved });
+  const docsM = Object.assign({}, docs, { 'settings/permissions': saved });                                   // العضو ممنوح «الإدارة» (كما حفظه المدير أعلاه)
+  const docsP = Object.assign({}, docs, { 'settings/permissions': Object.assign({}, saved, { member_manage: false }) });   // بقية فحوص الأدوار بلا إدارة للعضو
 
   // الرئيس: بلا زر PDF، مع Excel/CSV
   const pc = await loginWith(browser, docsP, 'chair@utas.test', P.chair);
@@ -395,6 +403,23 @@ const settle = ms => L.sleep(ms || 500);
   ok('إعادة منح الإحصائيات والتصدير تُظهرهما فورًا', JSON.stringify(await visibleNav(pc)) === JSON.stringify(['statistics', 'committee-notes']));
   await pc.evaluate(() => document.querySelector('[data-settings-section-target="statistics"]').click()); await settle(500);
   ok('وزر PDF يعود للرئيس بعد منحه', !!(await pc.$('[data-act="pdf"]')));
+  // صلاحية الإدارة: العضو الممنوح يرى أقسام الإدارة كالنائب، والرئيس غير الممنوح لا يراها
+  const dpDefault = await loginWith(browser, docs, 'dep@utas.test', P.dep);
+  const depNav = (await visibleNav(dpDefault)).slice().sort();
+  ok('النائب (الافتراضي بلا مستند صلاحيات) يرى أقسام الإدارة', depNav.includes('platform') && depNav.length > 2, depNav.join(','));
+  ok('العضو بلا «الإدارة» لا يرى أقسام الإدارة', !(await visibleNav(pm)).includes('platform') && !(await vis(pm, '#staffList')));
+  const pmg = await loginWith(browser, docsM, 'mem@utas.test', P.mem);
+  ok('العضو الممنوح «الإدارة» يرى أقسام الإدارة نفسها (قائمة الحسابات ظاهرة وزر الدعم)', JSON.stringify((await visibleNav(pmg)).slice().sort()) === JSON.stringify(depNav) && (await pmg.evaluate(() => { document.querySelector('[data-settings-section-target="platform"]').click(); return true; })) && (await settle(500), await vis(pmg, '#staffList')) && (await vis(pmg, '#adminOpenSupportBtn')), JSON.stringify(await visibleNav(pmg)));
+  ok('الرئيس غير الممنوح لا يرى أقسام الإدارة ولا قائمة الحسابات', !(await visibleNav(pc)).includes('platform') && !(await vis(pc, '#staffList')));
+  // سحب «الإدارة» من النائب أثناء جلسته المفتوحة ثم إعادتها
+  const dm = await loginWith(browser, docsP, 'dep@utas.test', P.dep);
+  ok('النائب (مستند صلاحيات محفوظ، الإدارة له) يرى أقسام الإدارة', (await visibleNav(dm)).includes('platform'));
+  await dm.evaluate(p => window.__dbSet('settings/permissions', Object.assign({}, p, { deputy_manage: false })), saved); await settle(700);
+  ok('سحب «الإدارة» من النائب يخفي أقسام الإدارة فورًا ويبقي الإحصائيات والملاحظات', JSON.stringify(await visibleNav(dm)) === JSON.stringify(['statistics', 'committee-notes']) && !(await vis(dm, '#staffList')), JSON.stringify(await visibleNav(dm)));
+  await dm.evaluate(p => window.__dbSet('settings/permissions', Object.assign({}, p, { deputy_manage: true })), saved); await settle(700);
+  ok('إعادة «الإدارة» تُظهر الأقسام فورًا', (await visibleNav(dm)).includes('platform'));
+  await dm.evaluate(() => document.querySelector('[data-settings-section-target="platform"]').click()); await settle(500);
+  ok('وتعود قائمة الحسابات للنائب بعد إعادتها', await vis(dm, '#staffList'));
   // غير المالك لا يرى بطاقة الصلاحيات
   const dp = await loginWith(browser, docs, 'dep@utas.test', P.dep);
   await dp.evaluate(() => document.querySelector('[data-settings-section-target="platform"]').click()); await settle(400);
@@ -402,7 +427,7 @@ const settle = ms => L.sleep(ms || 500);
   // مستند صلاحيات تالف: يُتجاهل وتُستعمل الافتراضيات
   const bad = await loginWith(browser, Object.assign({}, docs, { 'settings/permissions': { chair_stats: 'yes', hack: true } }), 'chair@utas.test', P.chair);
   ok('مستند صلاحيات بقيم غير منطقية يُتجاهل (الافتراضي يسري)', JSON.stringify(await visibleNav(bad)) === JSON.stringify(['statistics', 'committee-notes']));
-  for (const pg of [po, pc, pdn, pm, dp, bad]) await pg.__ctx.close();
+  for (const pg of [po, pc, pdn, pm, dp, bad, dpDefault, dm, pmg]) await pg.__ctx.close();
 
   // ============================================================ 9) الموقّعون في التقرير (الإعداد/المراجعة/الاعتماد)
   console.log('— الموقّعون: اختيار من يظهر في كل خانة وإظهار المسمّى');

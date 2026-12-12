@@ -1281,10 +1281,6 @@ window.UTASI18N_EN = [
 "The absence report cannot be sent without a Firestore connection."
 ],
 [
-"لا يمكن تعديله أو حذفه",
-"Cannot be edited or deleted"
-],
-[
 "لا يوجد امتحانات حاليًا",
 "There are no exams at the moment"
 ],

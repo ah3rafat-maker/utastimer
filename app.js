@@ -39,7 +39,6 @@ const ROLE_LABELS = {
   member: "عضو لجنة دعم ومراقبة الامتحانات"
 };
 const ROLE_KEYS = ["owner", "deputy", "chair", "dean", "member"];
-const MANAGER_ROLES = ["owner", "deputy"];
 // صلاحيات الأدوار القابلة للضبط من مدير النظام (مستند settings/permissions بمفاتيح مسطّحة مثل chair_stats).
 // ما تفرضه قواعد Firestore فعليًا: stats (قراءة بيانات الإحصائيات) و notesRead / notesWrite. أما exportPdf / exportXlsx فتحكم الواجهة فقط
 // (من يقرأ البيانات يستطيع تقنيًا تصديرها بأدواته الخاصة).
@@ -48,14 +47,15 @@ const PERM_ITEMS = [
   ["exportPdf", "طباعة التقرير وتنزيله (PDF)"],
   ["exportXlsx", "تنزيل ملفات Excel و CSV"],
   ["notesRead", "عرض ملاحظات اللجنة"],
-  ["notesWrite", "كتابة ملاحظات اللجنة"]
+  ["notesWrite", "كتابة ملاحظات اللجنة"],
+  ["manage", "إدارة النظام والحسابات والإعدادات"]   // يضبطها مدير النظام وحده؛ تفتح أقسام الإدارة وكتابة الإعدادات وحسابات الأعضاء
 ];
 const PERM_ROLE_COLS = ["deputy", "chair", "dean", "member"];
 const PERM_DEFAULTS = {   // يجب أن تطابق permDefault() في firestore.rules
-  deputy: { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 1 },
-  chair:  { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0 },
-  dean:   { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0 },
-  member: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 1 }
+  deputy: { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 1, manage: 1 },
+  chair:  { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, manage: 0 },
+  dean:   { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, manage: 0 },
+  member: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 1, manage: 0 }
 };
 let rolePerms = {};
 let permsUnsubscribe = null;
@@ -271,9 +271,10 @@ function staffSessionActive(){
   const u = cloudAuth && cloudAuth.currentUser;
   return !!(u && !u.isAnonymous && adminAuthorized && ROLE_KEYS.includes(adminRole));
 }
-// جلسة بصلاحية الإدارة الكاملة (مدير النظام أو نائب الرئيس): كل بوابات الكتابة المشتركة تمرّ من هنا
+// جلسة بصلاحية الإدارة الكاملة (مدير النظام، أو دور منحه مدير النظام «إدارة النظام والحسابات»؛ افتراضيًا نائب الرئيس فقط):
+// كل بوابات الكتابة المشتركة تمرّ من هنا. المنع الفعلي تفرضه قواعد Firestore ودالة الخادم.
 function adminSessionActive(){
-  return staffSessionActive() && MANAGER_ROLES.includes(adminRole);
+  return staffSessionActive() && can("manage");
 }
 function permValue(role, key){
   const k = role + "_" + key;
@@ -2355,6 +2356,7 @@ function adminLogout(){
   if (notesUnsubscribe) { try { notesUnsubscribe(); } catch {} notesUnsubscribe = null; }
   if (permsUnsubscribe) { try { permsUnsubscribe(); } catch {} permsUnsubscribe = null; }
   rolePerms = {};
+  managerFeaturesOn = false;
   committeeNotesCache = [];
   stopHallLocksListener();
   const u = cloudAuth && cloudAuth.currentUser;
@@ -2425,6 +2427,27 @@ function defaultSectionForRole(){
   const first = [...document.querySelectorAll("[data-settings-section-target]")].find(b => !b.classList.contains("hidden"));
   return first ? first.dataset.settingsSectionTarget : "exam-file";
 }
+// ميزات الإدارة تبدأ حين تتوفر صلاحية «إدارة النظام» وتتوقف حين تُسحب (من مدير النظام أثناء الجلسة)
+let managerFeaturesOn = false;
+function syncManagerFeatures(){
+  const manager = adminSessionActive();
+  setAdminSupportButtonVisible(manager);
+  if (manager) {
+    if (!managerFeaturesOn) {
+      managerFeaturesOn = true;
+      fillReportSettingInputs();
+      populateEditDates();
+    }
+    startHallLocksListener();
+    loadStaffList();
+    purgeLegacySecretsIfNeeded();
+  } else if (managerFeaturesOn) {
+    managerFeaturesOn = false;
+    stopHallLocksListener();
+    if (staffUnsubscribe) { try { staffUnsubscribe(); } catch {} staffUnsubscribe = null; }
+    staffRowsCache = [];
+  }
+}
 function applyAdminPanelVisibility(){
   const login = document.getElementById("loginPanel");
   const settings = document.getElementById("settingsPanel");
@@ -2433,15 +2456,7 @@ function applyAdminPanelVisibility(){
     settings?.classList.remove("hidden");
     applyRoleVisibility();
     paintAdminIdentity();
-    const manager = adminSessionActive();
-    setAdminSupportButtonVisible(manager);
-    if (manager) {
-      fillReportSettingInputs();
-      startHallLocksListener();
-      loadStaffList();
-      purgeLegacySecretsIfNeeded();
-      populateEditDates();
-    }
+    syncManagerFeatures();
     startPermsListener();
     if (sessionCanReadNotes()) { startNotesListener(); initNoteForm(); }
     if (sessionCanViewStats() && window.UTASStatsUI) window.UTASStatsUI.onAdminReady();
@@ -3481,6 +3496,7 @@ function startPermsListener(){
 function onPermissionsChanged(){
   if (!staffSessionActive()) return;
   applyRoleVisibility();
+  syncManagerFeatures();
   if (can("notesRead")) { startNotesListener(); initNoteForm(); renderNotesUi(); }
   else if (notesUnsubscribe) { try { notesUnsubscribe(); } catch {} notesUnsubscribe = null; committeeNotesCache = []; }
   const active = document.querySelector(".settings-section.active")?.dataset.settingsSection;
@@ -3503,9 +3519,8 @@ function renderPermMatrix(){
   if (!box || adminRole !== "owner") return;
   const roleName = { deputy: "نائب الرئيس", chair: "رئيس اللجنة", dean: "عميد الكلية", member: "عضو اللجنة" };
   const head = `<tr><th scope="col">الصلاحية</th><th scope="col" class="fixed-col">مدير النظام</th>${PERM_ROLE_COLS.map(r => `<th scope="col">${roleName[r]}</th>`).join("")}</tr>`;
-  const rows = PERM_ITEMS.map(([k, label]) => `<tr><th scope="row">${escapeHtml(label)}</th><td class="fixed-col"><span class="perm-fixed" title="ثابتة">✓</span></td>${PERM_ROLE_COLS.map(r => `<td><label class="perm-check"><input type="checkbox" data-perm-cb="${r}_${k}" ${permValue(r, k) ? "checked" : ""} aria-label="${escapeHtml(label)} — ${roleName[r]}"><span class="perm-box"></span></label></td>`).join("")}</tr>`).join("");
-  const adminRow = `<tr><th scope="row">إدارة النظام والحسابات والإعدادات</th><td class="fixed-col"><span class="perm-fixed">✓</span></td><td><span class="perm-fixed">✓</span></td><td><span class="perm-fixed off">—</span></td><td><span class="perm-fixed off">—</span></td><td><span class="perm-fixed off">—</span></td></tr>`;
-  box.innerHTML = `<table class="perm-table"><thead>${head}</thead><tbody>${rows}${adminRow}</tbody></table>`;
+  const rows = PERM_ITEMS.map(([k, label]) => `<tr${k === "manage" ? ' class="perm-row-manage"' : ""}><th scope="row">${escapeHtml(label)}</th><td class="fixed-col"><span class="perm-fixed" title="ثابتة">✓</span></td>${PERM_ROLE_COLS.map(r => `<td><label class="perm-check"><input type="checkbox" data-perm-cb="${r}_${k}" ${permValue(r, k) ? "checked" : ""} aria-label="${escapeHtml(label)} — ${roleName[r]}"><span class="perm-box"></span></label></td>`).join("")}</tr>`).join("");
+  box.innerHTML = `<table class="perm-table"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
   applyPermDependencies(null);
 }
 // كل الخانات قابلة للتغيير دائمًا (لا خانة مقفلة). الترابط تلقائي ومرئي: التصدير يحتاج عرض الإحصائيات،
@@ -3614,7 +3629,7 @@ function renderStaffList(){
   const box = document.getElementById("staffList");
   if (!box) return;
   const rows = staffRowsCache.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
-  const ownerRow = `<div class="staff-row"><div class="who"><strong>${escapeHtml(OWNER_NAME)}</strong><span>${escapeHtml(ROLE_LABELS.owner)} <span class="staff-badge">حساب Google</span></span><span class="mail">${escapeHtml(PRIMARY_ADMIN_EMAIL)}</span></div><div class="ops"><em>لا يمكن تعديله أو حذفه</em></div></div>`;
+  const ownerRow = `<div class="staff-row"><div class="who"><strong>${escapeHtml(OWNER_NAME)}</strong><span>${escapeHtml(ROLE_LABELS.owner)} <span class="staff-badge">حساب Google</span></span><span class="mail">${escapeHtml(PRIMARY_ADMIN_EMAIL)}</span></div><div class="ops"></div></div>`;
   const me = adminUserEmail;
   box.innerHTML = ownerRow + rows.map(r => {
     const self = r.email === me;
