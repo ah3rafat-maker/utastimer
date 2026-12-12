@@ -97,6 +97,10 @@
 #adminPage .code-row input { flex: 1 1 auto; min-width: 0; text-align: left; }
 #adminPage .code-row .secondary-btn { height: var(--a-field) !important; min-height: var(--a-field) !important; white-space: nowrap; }
 
+#adminPage .settings-card input[type="date"] { min-width: 0; cursor: pointer; }
+#adminPage .settings-card input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+#adminPage .settings-card input[dir="ltr"]:not([type="date"]) { text-align: left; }
+
 /* ---------- الأزرار ---------- */
 #adminPage .settings-card .primary-btn,
 #adminPage .settings-card .secondary-btn,

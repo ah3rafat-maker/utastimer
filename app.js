@@ -882,13 +882,27 @@ function getExamSeason(date = new Date()){
   return { active:false };
 }
 
+// العام الأكاديمي: يُقبل بأي ترتيب («2026 - 2025» أو «2025/2026») ويُوحَّد إلى «2025 - 2026».
+// سنة الفصل: الخريف = السنة الأولى، والربيع والصيفي = السنة الثانية.
+function normalizeAcademicYear(value){
+  const raw = String(value == null ? "" : value).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  const years = (raw.match(/\d{4}/g) || []).map(Number);
+  if (!years.length) return null;
+  if (years.length === 1) return { start: years[0], end: years[0], text: String(years[0]), consecutive: false, swapped: false };
+  const a = Math.min(years[0], years[1]), b = Math.max(years[0], years[1]);
+  return { start: a, end: b, text: `${a} - ${b}`, consecutive: b === a + 1, swapped: years[0] > years[1] };
+}
+function termYearFor(semester, ay){
+  return String(semester || "").trim().startsWith("خريف") ? ay.start : ay.end;
+}
 function getDisplayTerm(){
   const fallback = getExamSeason();
   const storedSemester = localStorage.getItem(STORE_KEYS.semester);
   const storedAcademicYear = localStorage.getItem(STORE_KEYS.academicYear);
   if (storedSemester && storedAcademicYear) {
-    const yearInTerm = (storedAcademicYear.match(/\d{4}/g) || []).pop() || new Date().getFullYear();
-    return { active:true, semester:`${storedSemester} ${yearInTerm}`, academicYear: storedAcademicYear };
+    const ay = normalizeAcademicYear(storedAcademicYear);
+    if (ay) return { active:true, semester:`${storedSemester} ${termYearFor(storedSemester, ay)}`, academicYear: ay.text };
+    return { active:true, semester:`${storedSemester} ${new Date().getFullYear()}`, academicYear: storedAcademicYear };
   }
   return fallback;
 }
@@ -933,9 +947,11 @@ function parseTimePart(part){
   let h = Number(m[1]);
   let min = Number(m[2] || 0);
   const explicitMeridiem = pm || am;
+  // «04:55» بصفر بادئ وبخانتين = نمط 24 ساعة صريح (لا يُفسَّر مساءً). أما «4:55» أو «4» فتبقى قاعدة الفترة المسائية.
+  const literal24 = !explicitMeridiem && m[1].length === 2 && m[1][0] === "0";
   if (pm && h < 12) h += 12;
   if (am && h === 12) h = 0;
-  return { h, min, explicitMeridiem };
+  return { h, min, explicitMeridiem, literal24 };
 }
 
 function parsePeriod(period){
@@ -947,9 +963,10 @@ function parsePeriod(period){
   if (!start || !end) return null;
 
   // Exam schedules often write afternoon periods as 1 - 3 instead of 13:00 - 15:00.
-  // If there is no AM/PM and the start hour is 1-7, treat it as afternoon.
-  if (!start.explicitMeridiem && start.h >= 1 && start.h <= 7) start.h += 12;
-  if (!end.explicitMeridiem && start.h >= 12 && end.h >= 1 && end.h <= 7) end.h += 12;
+  // If there is no AM/PM and the start hour is 1-7, treat it as afternoon — unless it is written
+  // 24-hour style with a leading zero (04:55 - 05:15), which is taken literally.
+  if (!start.explicitMeridiem && !start.literal24 && start.h >= 1 && start.h <= 7) start.h += 12;
+  if (!end.explicitMeridiem && !end.literal24 && start.h >= 12 && end.h >= 1 && end.h <= 7) end.h += 12;
 
   let sMin = start.h * 60 + start.min;
   let eMin = end.h * 60 + end.min;
@@ -2609,7 +2626,7 @@ function initTermSettings(){
   const fallbackSemester = fallback.active ? String(fallback.semester).split(" ")[0] : "ربيع";
   const fallbackAcademicYear = fallback.active ? fallback.academicYear : `${new Date().getFullYear()} - ${new Date().getFullYear()+1}`;
   semesterSelect.value = localStorage.getItem(STORE_KEYS.semester) || fallbackSemester;
-  academicYearInput.value = localStorage.getItem(STORE_KEYS.academicYear) || fallbackAcademicYear;
+  { const storedAy = localStorage.getItem(STORE_KEYS.academicYear); const nAy = normalizeAcademicYear(storedAy); academicYearInput.value = (nAy && nAy.text) || storedAy || fallbackAcademicYear; }
   if (attendanceTimeInput) attendanceTimeInput.value = localStorage.getItem(STORE_KEYS.attendanceTime) || (cloudSettingsCache && cloudSettingsCache.attendanceTime) || "30";
   if (beepStartDurationInput) beepStartDurationInput.value = localStorage.getItem(STORE_KEYS.beepStartDuration) || (cloudSettingsCache && cloudSettingsCache.beepStartDuration) || "3";
   if (beepHalfDurationInput) beepHalfDurationInput.value = localStorage.getItem(STORE_KEYS.beepHalfDuration) || (cloudSettingsCache && cloudSettingsCache.beepHalfDuration) || "3";
@@ -2624,15 +2641,19 @@ function initTermSettings(){
 
   saveBtn.addEventListener("click", () => {
     const sem = semesterSelect.value;
-    const ay = academicYearInput.value.trim();
-    if (!sem || !ay) return alert("يرجى اختيار الفصل الدراسي وإدخال العام الأكاديمي.");
+    const ayRaw = academicYearInput.value.trim();
+    if (!sem || !ayRaw) return alert("يرجى اختيار الفصل الدراسي وإدخال العام الأكاديمي.");
+    const ayN = normalizeAcademicYear(ayRaw);
+    if (!ayN || !ayN.consecutive) return alert("اكتب العام الأكاديمي بسنتين متتاليتين، مثل: 2025 - 2026");
+    const ay = ayN.text;
     if (!requireCloudForSharedSave()) return;
+    academicYearInput.value = ay;
     localStorage.setItem(STORE_KEYS.semester, sem);
     localStorage.setItem(STORE_KEYS.academicYear, ay);
     saveCloudSettings({ semester: sem, academicYear: ay });
     logAdminOperation("حفظ إعدادات النظام", `${sem} - ${ay}`);
     setTitles();
-    alert("تم حفظ إعدادات النظام.");
+    alert(ayN.swapped ? `تم حفظ إعدادات النظام. صُحّح ترتيب العام الأكاديمي إلى ${ay}.` : "تم حفظ إعدادات النظام.");
   });
 
   document.getElementById("clearExamDataBtn")?.addEventListener("click", async () => {
@@ -3300,7 +3321,31 @@ async function staffLogin(){
     if (btn) btn.disabled = false;
   }
 }
+// ---- حقول التاريخ: التقويم يظهر عند الضغط على الحقل، والقيمة بصيغة YYYY-MM-DD، ويُملأ اسم اليوم تلقائيًا
+const ARABIC_WEEKDAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
+function weekdayNameOf(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  if (!m) return "";
+  return ARABIC_WEEKDAYS[new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()] || "";
+}
+function openDatePicker(el){ try { if (el && typeof el.showPicker === "function") el.showPicker(); } catch {} }
 function initManualExamForm(){
+  const mDate = document.getElementById("manualDate");
+  const mDay = document.getElementById("manualDay");
+  let lastAutoDay = "";
+  mDate?.addEventListener("click", () => openDatePicker(mDate));
+  mDate?.addEventListener("change", () => {
+    const name = weekdayNameOf(mDate.value);
+    if (name && mDay && (!mDay.value.trim() || mDay.value === lastAutoDay)) { mDay.value = name; lastAutoDay = name; }
+  });
+  document.getElementById("editRows")?.addEventListener("click", ev => { const t = ev.target; if (t && t.matches && t.matches('input[type="date"][data-field]')) openDatePicker(t); });
+  document.getElementById("editRows")?.addEventListener("change", ev => {
+    const t = ev.target;
+    if (!(t && t.matches && t.matches('input[type="date"][data-field]'))) return;
+    const name = weekdayNameOf(t.value);
+    const dayInput = t.closest(".edit-row-card")?.querySelector('input[data-field="اليوم"]');
+    if (name && dayInput) dayInput.value = name;   // اسم اليوم يتبع التاريخ الجديد
+  });
   document.getElementById("addManualExamBtn")?.addEventListener("click", () => {
     if (!requireCloudForSharedSave()) return;
     const row = {
@@ -3323,7 +3368,9 @@ function initManualExamForm(){
     logAdminOperation("إضافة امتحان مقرر", `${row["اسم المقرر"] || ""} - ${row["رمز المقرر"] || ""}`);
     refreshAllExams(); populateHalls(); populateEditDates(); updateStats("تمت إضافة الاختبار يدويًا."); updateSupportStats();
     ["manualCourseCode","manualCourseName","manualSection","manualDay","manualDate","manualPeriod","manualStudents","manualHall"].forEach(id => { const el=document.getElementById(id); if(el) el.value=""; });
-    const st = document.getElementById("manualExamStatus"); if (st) st.textContent = "تمت إضافة الاختبار وجدولته بنجاح.";
+    lastAutoDay = "";
+    const st = document.getElementById("manualExamStatus");
+    if (st) st.textContent = `تمت إضافة الاختبار وجدولته بنجاح. الفترة المسجّلة: ${exam.period.startText} - ${exam.period.endText} (نمط 24 ساعة).`;
   });
 }
 
@@ -3873,8 +3920,8 @@ function renderEditRows(){
         <label>الشعبة<input data-field="__section" value="${escapeHtml(x.exam.section)}"></label>
         <label>عدد الطلاب<input data-field="__students" value="${escapeHtml(x.exam.students)}"></label>
         <label>القاعة<input data-field="القاعة" value="${escapeHtml(x.exam.hall)}"></label>
-        <label>التاريخ<input data-field="التاريخ" value="${escapeHtml(x.exam.date)}"></label>
-        <label>الفترة<input data-field="الفترة" value="${escapeHtml(x.exam.periodRaw)}"></label>
+        <label>التاريخ<input type="date" data-field="التاريخ" value="${escapeHtml(/^\d{4}-\d{2}-\d{2}$/.test(x.exam.date) ? x.exam.date : '')}" data-orig="${escapeHtml(x.exam.date)}"></label>
+        <label>الفترة<input data-field="الفترة" dir="ltr" value="${escapeHtml(x.exam.periodRaw)}"></label>
         <label>اليوم<input data-field="اليوم" value="${escapeHtml(x.exam.day)}"></label>
       </div>
     </article>`).join("");
@@ -3890,7 +3937,8 @@ async function saveEditedRows(){
     if (!rows[idx]) return;
     card.querySelectorAll("input[data-field]").forEach(input => {
       const field = input.dataset.field;
-      const value = clean(input.value);
+      let value = clean(input.value);
+      if (field === "التاريخ" && !value) value = clean(input.dataset.orig || "") || clean(rows[idx][field]);   // التاريخ إلزامي: الحقل الفارغ لا يمسح التاريخ
       if (field === "__section") setSectionValue(rows[idx], value);
       else if (field === "__students") setStudentsValue(rows[idx], value);
       else rows[idx][field] = value;
