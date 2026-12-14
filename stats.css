@@ -85,3 +85,10 @@ body.st-noscroll{overflow:hidden!important}
 @media print{.st-overlay{display:none!important}}
 .st-ov-pages{color:#29338E;font-weight:700;font-size:13px}
 .st-ov-bar .st-btn[disabled]{opacity:.55;cursor:wait}
+
+/* بطاقات حالة الاختبارات تفتح تبويبها */
+button.st-kpi.link{font:inherit;text-align:inherit;cursor:pointer;width:100%}
+button.st-kpi.link:hover{border-color:var(--indigo)}
+button.st-kpi.link.on{border-color:var(--indigo);box-shadow:inset 0 -4px 0 var(--orange-brand)}
+button.st-kpi.link:focus-visible{outline:3px solid var(--orange-brand);outline-offset:2px}
+.st-card-btns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}

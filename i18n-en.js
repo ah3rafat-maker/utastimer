@@ -3491,5 +3491,165 @@ window.UTASI18N_EN = [
 [
 "اكتب كلمة «تفريغ» للمتابعة",
 "Type the word “Clear” to continue"
+],
+[
+"رمز مؤقت",
+"Temporary code"
+],
+[
+"أدخل الرمز الحالي.",
+"Enter the current code."
+],
+[
+"أدخل المسمى الوظيفي (حرفان على الأقل).",
+"Enter the job title (at least 2 characters)."
+],
+[
+"اختر رمزًا مختلفًا عن الحالي.",
+"Choose a code different from the current one."
+],
+[
+"الرمز الحالي غير صحيح.",
+"The current code is incorrect."
+],
+[
+"المسمى الوظيفي من حرفين إلى 60 حرفًا.",
+"The job title must be 2 to 60 characters."
+],
+[
+"تأكيد الرمز لا يطابق الرمز الجديد.",
+"The confirmation does not match the new code."
+],
+[
+"تعذر تغيير الرمز.",
+"Could not change the code."
+],
+[
+"تم تغيير رمز الدخول.",
+"The login code has been changed."
+],
+[
+"مساعد العميد",
+"Assistant Dean"
+],
+[
+"مساعد العميد للشئون الأكاديمية والبحث العلمي",
+"Assistant Dean for Academic Affairs and Scientific Research"
+],
+[
+"يلزم تغيير الرمز المؤقت قبل المتابعة.",
+"The temporary code must be changed before you continue."
+],
+[
+"الرمز الجديد (10 خانات على الأقل)",
+"New code (at least 10 characters)"
+],
+[
+"الرمز الحالي",
+"Current code"
+],
+[
+"تغيير رمز الدخول",
+"Change login code"
+],
+[
+"هذا رمز مؤقت. اختر رمزًا جديدًا للمتابعة.",
+"This is a temporary code. Choose a new code to continue."
+],
+[
+"أعد إدخال رمزك الحالي ثم حاول مجددًا.",
+"Re-enter your current code and try again."
+],
+[
+"المسمى الوظيفي مطلوب (من حرفين إلى 60 حرفًا).",
+"The job title is required (2 to 60 characters)."
+],
+[
+"تغيير الرمز الشخصي",
+"Personal code changed"
+],
+[
+"لا يمكنك تغيير مسماك الوظيفي بنفسك.",
+"You cannot change your own job title."
+],
+[
+"ليست لديك صلاحية.",
+"You do not have permission."
+],
+[
+"الاختبارات المكتملة",
+"Completed exams"
+],
+[
+"الاختبارات الجارية",
+"Ongoing exams"
+],
+[
+"الاختبارات المتبقية",
+"Remaining exams"
+],
+[
+"معاينة PDF",
+"Preview PDF"
+],
+[
+"{} شعبة · {} طالب",
+"{} sections · {} students"
+],
+[
+"اختبارات انتهت فترتها: مقرر + موعد (التاريخ والفترة).",
+"Exams whose period has ended: course + slot (date and period)."
+],
+[
+"اختبارات فترتها قائمة الآن.",
+"Exams whose period is in progress now."
+],
+[
+"اختبارات لم تبدأ فترتها بعد.",
+"Exams whose period has not started yet."
+],
+[
+"الاختبار",
+"Exam"
+],
+[
+"الاختبارات المكتملة والجارية والمتبقية بمقرراتها وقاعاتها",
+"Completed, ongoing and remaining exams with their courses and halls"
+],
+[
+"القاعات: الإشغال",
+"Halls: occupancy"
+],
+[
+"تقرير حالة الاختبارات",
+"Exam Status Report"
+],
+[
+"حالة الاختبارات: {} مكتملة، و{} جارية، و{} متبقية من أصل {}.",
+"Exam status: {} completed, {} ongoing and {} remaining out of {}."
+],
+[
+"مقرر في موعد واحد (التاريخ + الفترة)، يضم كل شعب المقرر وقاعاته. مكتمل: انتهت فترته. جارٍ: الآن ضمن فترته. متبقٍ: لم تبدأ فترته بعد.",
+"A course in a single slot (date + period), covering all of the course's sections and halls. Completed: its period has ended. Ongoing: it is within its period now. Remaining: its period has not started yet."
+],
+[
+"اختبار واحد",
+"One exam"
+],
+[
+"اختبارات",
+"exams"
+],
+[
+"اختباران",
+"Two exams"
+],
+[
+"اختبارين",
+"Two exams"
+],
+[
+"اختبارًا",
+"exams"
 ]
 ];

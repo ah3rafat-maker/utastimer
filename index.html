@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=87" />
-  <link rel="stylesheet" href="stats.css?v=87" />
-  <script src="i18n-en.js?v=87"></script>
-  <script src="i18n.js?v=87"></script>
-  <link rel="stylesheet" href="admin.css?v=87" />
-  <link rel="stylesheet" href="lang-en.css?v=87" />
+  <link rel="stylesheet" href="style.css?v=88" />
+  <link rel="stylesheet" href="stats.css?v=88" />
+  <script src="i18n-en.js?v=88"></script>
+  <script src="i18n.js?v=88"></script>
+  <link rel="stylesheet" href="admin.css?v=88" />
+  <link rel="stylesheet" href="lang-en.css?v=88" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -126,6 +126,7 @@
           <button class="settings-nav-btn" type="button" data-settings-section-target="committee-notes" data-perm="notesAny">ملاحظات اللجنة</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="archive-log" data-perm="manage">السجل والأرشيف</button>
           <button class="settings-nav-btn" type="button" data-settings-section-target="platform" data-perm="manage">إدارة المنصة</button>
+          <button id="changeOwnCodeBtn" class="settings-nav-btn side-action hidden" type="button">تغيير رمز الدخول</button>
         </aside>
 
         <div class="settings-content settings-content-v70">
@@ -311,7 +312,10 @@
                   <option value="chair">رئيس لجنة دعم ومراقبة الامتحانات</option>
                   <option value="dean">عميد الكلية</option>
                   <option value="deputy">نائب رئيس لجنة دعم ومراقبة الامتحانات</option>
+                  <option value="asstdean">مساعد العميد للشئون الأكاديمية والبحث العلمي</option>
+                  <option value="other">أخرى</option>
                 </select></label>
+                <label id="staffNewTitleWrap" class="hidden">المسمى الوظيفي<input id="staffNewTitle" type="text" maxlength="60" autocomplete="off" /></label>
                 <label>رمز الدخول (10 خانات على الأقل)
                   <span class="code-row"><input id="staffNewCode" type="text" maxlength="128" autocomplete="off" dir="ltr" spellcheck="false" /><button id="staffGenCodeBtn" class="secondary-btn" type="button">توليد رمز</button></span>
                 </label>
@@ -471,7 +475,10 @@
           <option value="chair">رئيس لجنة دعم ومراقبة الامتحانات</option>
           <option value="dean">عميد الكلية</option>
           <option value="deputy">نائب رئيس لجنة دعم ومراقبة الامتحانات</option>
+          <option value="asstdean">مساعد العميد للشئون الأكاديمية والبحث العلمي</option>
+          <option value="other">أخرى</option>
         </select></label>
+        <label id="staffEditTitleWrap" class="hidden">المسمى الوظيفي<input id="staffEditTitle2" type="text" maxlength="60" autocomplete="off" /></label>
         <label>رمز دخول جديد (اتركه فارغًا للإبقاء على الحالي)
           <span class="code-row"><input id="staffEditCode" type="text" maxlength="128" autocomplete="off" dir="ltr" spellcheck="false" /><button id="staffEditGenBtn" class="secondary-btn" type="button">توليد رمز</button></span>
         </label>
@@ -480,6 +487,22 @@
       <div class="modal-actions">
         <button id="staffEditSaveBtn" class="primary-btn" type="button">حفظ</button>
         <button id="staffEditCancelBtn" class="secondary-btn" type="button">إلغاء</button>
+      </div>
+    </div>
+  </div>
+  <div id="passwordModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
+    <div class="modal-card">
+      <h2 id="passwordModalTitle">تغيير رمز الدخول</h2>
+      <p id="passwordModalNote" class="soft-note hidden">هذا رمز مؤقت. اختر رمزًا جديدًا للمتابعة.</p>
+      <div class="settings-form-grid">
+        <label id="pwCurrentWrap">الرمز الحالي<input id="pwCurrent" type="password" autocomplete="current-password" maxlength="128" dir="ltr" /></label>
+        <label>الرمز الجديد (10 خانات على الأقل)<input id="pwNew" type="password" autocomplete="new-password" maxlength="128" dir="ltr" /></label>
+        <label>تأكيد الرمز الجديد<input id="pwConfirm" type="password" autocomplete="new-password" maxlength="128" dir="ltr" /></label>
+      </div>
+      <p id="pwError" class="soft-note login-error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="pwSaveBtn" class="primary-btn" type="button">حفظ</button>
+        <button id="pwCancelBtn" class="secondary-btn" type="button">إلغاء</button>
       </div>
     </div>
   </div>
@@ -500,15 +523,15 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=87"></script>
+  <script src="firebase-config.js?v=88"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="stats-engine.js?v=87"></script>
-  <script src="report-model.js?v=87"></script>
-  <script src="report-html.js?v=87"></script>
-  <script src="report-paginate.js?v=87"></script>
-  <script src="pdf-writer.js?v=87"></script>
-  <script src="report-xlsx.js?v=87"></script>
-  <script src="stats-ui.js?v=87"></script>
-  <script src="app.js?v=87"></script>
+  <script src="stats-engine.js?v=88"></script>
+  <script src="report-model.js?v=88"></script>
+  <script src="report-html.js?v=88"></script>
+  <script src="report-paginate.js?v=88"></script>
+  <script src="pdf-writer.js?v=88"></script>
+  <script src="report-xlsx.js?v=88"></script>
+  <script src="stats-ui.js?v=88"></script>
+  <script src="app.js?v=88"></script>
 </body>
 </html>

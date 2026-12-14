@@ -12,6 +12,8 @@
  *    صف مُبلَّغ        = صف له سجل غياب مُرسَل من شاشة القاعة (حتى لو كان الغياب صفرًا).
  *    نسبة الغياب       = مجموع الغياب ÷ طلبة الصفوف المُبلَّغة فقط (لا تُخفَّض بسبب لجان لم تُرسل بعد).
  *    تغطية الإبلاغ     = لجان أرسلت الغياب ÷ لجان حان موعد تسجيل الغياب فيها.
+ *    الاختبار          = مقرر في موعد واحد (التاريخ + الفترة)، يضم كل شعب المقرر وقاعاته في ذلك الموعد.
+ *                        مكتمل = انتهت فترته، جارٍ = الآن ضمن فترته، متبقٍ = لم تبدأ فترته بعد.
  * ========================================================================== */
 (function (root) {
   'use strict';
@@ -45,11 +47,11 @@
     student: ['طالب واحد', 'طالبان', 'طلاب', 'طالبًا', 'طالبين'], course: ['مقرر واحد', 'مقرران', 'مقررات', 'مقررًا', 'مقررين'],
     section: ['شعبة واحدة', 'شعبتان', 'شعب', 'شعبة', 'شعبتين'], hall: ['قاعة واحدة', 'قاعتان', 'قاعات', 'قاعة', 'قاعتين'],
     committee: ['لجنة واحدة', 'لجنتان', 'لجان', 'لجنة', 'لجنتين'], day: ['يوم واحد', 'يومان', 'أيام', 'يومًا', 'يومين'],
-    row: ['صف واحد', 'صفان', 'صفوف', 'صفًّا', 'صفين'], caseN: ['حالة واحدة', 'حالتان', 'حالات', 'حالة', 'حالتين'], call: ['استدعاء واحد', 'استدعاءان', 'استدعاءات', 'استدعاءً', 'استدعاءين']
+    exam: ['اختبار واحد', 'اختباران', 'اختبارات', 'اختبارًا', 'اختبارين'], row: ['صف واحد', 'صفان', 'صفوف', 'صفًّا', 'صفين'], caseN: ['حالة واحدة', 'حالتان', 'حالات', 'حالة', 'حالتين'], call: ['استدعاء واحد', 'استدعاءان', 'استدعاءات', 'استدعاءً', 'استدعاءين']
   };
   /** oblique=true في حالتي النصب والجر (المثنى: ـين)؛ الافتراضي الرفع (ـان). */
   const isEn = () => !!(root.UTASI18N && root.UTASI18N.lang() === 'en');
-  const EN_NOUNS = { student: ['student', 'students'], course: ['course', 'courses'], section: ['section', 'sections'], hall: ['hall', 'halls'], committee: ['committee', 'committees'], day: ['day', 'days'], row: ['row', 'rows'], caseN: ['case', 'cases'], call: ['call', 'calls'] };
+  const EN_NOUNS = { student: ['student', 'students'], course: ['course', 'courses'], section: ['section', 'sections'], hall: ['hall', 'halls'], committee: ['committee', 'committees'], day: ['day', 'days'], exam: ['exam', 'exams'], row: ['row', 'rows'], caseN: ['case', 'cases'], call: ['call', 'calls'] };
   E.n = function (noun, count, oblique) {
     const f = NOUNS[noun]; const n = Math.round(Number(count) || 0);
     if (isEn() && EN_NOUNS[noun]) return `${E.fmtInt(n)} ${n === 1 ? EN_NOUNS[noun][0] : EN_NOUNS[noun][1]}`;
@@ -409,6 +411,24 @@
     // --- حسب نوع الشعبة
     const bySectionType = ['CIMS', 'SIS'].map(t => Object.assign({ type: t }, aggregateRows(rows.filter(r => r.sectionType === t))));
 
+    // --- الاختبارات (مقرر في موعد واحد): مكتملة / جارية / متبقية
+    const examList = [...groupBy(rows, r => r.date + '|' + r.periodNorm + '|' + (r.courseCode || r.courseName)).values()].map(rs => {
+      const f = rs[0];
+      const status = rs.every(r => r.status === 'completed') ? 'completed' : (rs.every(r => r.status === 'upcoming') ? 'upcoming' : 'running');
+      return {
+        date: f.date, day: f.day, periodKey: f.periodKey, periodNorm: f.periodNorm, startMs: f.startMs, endMs: f.endMs, startMinutes: f.startMinutes,
+        courseCode: f.courseCode, courseName: f.courseName, status,
+        sectionsList: uniq(rs.map(r => r.sectionLabel)).sort(cmp), secKeys: uniq(rs.map(r => r.courseCode + '|' + r.section)),
+        hallsList: uniq(rs.map(r => r.hall)).sort(cmp), students: rs.reduce((x, r) => x + r.students, 0)
+      };
+    }).sort((a, b) => a.startMs - b.startMs || cmp(a.courseCode, b.courseCode)).map(x => Object.assign(x, { sections: x.sectionsList.length, halls: x.hallsList.length }));
+    const examsBy = st => examList.filter(x => x.status === st);
+    const examStat = list => ({ count: list.length, sections: uniq([].concat(...list.map(x => x.secKeys))).length, students: list.reduce((x, e) => x + e.students, 0) });
+    summary.examsTotal = examList.length;
+    summary.examsCompleted = examStat(examsBy('completed'));
+    summary.examsRunning = examStat(examsBy('running'));
+    summary.examsUpcoming = examStat(examsBy('upcoming'));
+
     // --- الجدول التفصيلي
     const schedule = rows.slice().sort((a, b) => cmp(a.date, b.date) || (a.startMinutes - b.startMinutes) || cmp(a.hall, b.hall) || cmp(a.courseCode, b.courseCode) || cmp(a.section, b.section));
     const absenceDetails = rows.filter(r => r.reported).slice().sort((a, b) => (b.absent || 0) - (a.absent || 0) || cmp(a.date, b.date) || cmp(a.hall, b.hall));
@@ -424,11 +444,11 @@
     // --- ملاحظات جودة البيانات
     const notes = [];
     const overrun = rows.filter(r => r.reported && r.absent > r.students);
-    if (overrun.length) notes.push({ level: 'error', text: `${overrun.length} صفًا يتجاوز فيه الغياب عدد الطلبة المسجلين (راجع أعداد الطلبة أو سجل الغياب).`, rows: overrun.map(r => r.key) });
+    if (overrun.length) notes.push({ kind: 'absence', level: 'error', text: `${overrun.length} صفًا يتجاوز فيه الغياب عدد الطلبة المسجلين (راجع أعداد الطلبة أو سجل الغياب).`, rows: overrun.map(r => r.key) });
     const zeroStudents = rows.filter(r => r.students === 0);
     if (zeroStudents.length) notes.push({ level: 'warn', text: `${zeroStudents.length} صفًا في الجدول بعدد طلاب = 0.` });
     const missing = eligible.filter(c => !c.reported);
-    if (missing.length) notes.push({ level: 'warn', text: `${missing.length} لجنة حان موعد تسجيل الغياب فيها دون إرسال تقرير غياب؛ نسب الغياب لا تشملها.` });
+    if (missing.length) notes.push({ kind: 'absence', level: 'warn', text: `${missing.length} لجنة حان موعد تسجيل الغياب فيها دون إرسال تقرير غياب؛ نسب الغياب لا تشملها.` });
     const dupKeys = rows.length - uniq(rows.map(r => r.key)).length;
     if (dupKeys > 0) notes.push({ level: 'warn', text: `${dupKeys} صفًا مكررًا (نفس التاريخ والفترة والقاعة والمقرر والشعبة).` });
     const clash = [];
@@ -441,7 +461,8 @@
     });
     if (clash.length) notes.push({ level: 'error', text: `تعارض في جدولة القاعات (فترتان متداخلتان في نفس القاعة): ${clash.slice(0, 5).join('، ')}${clash.length > 5 ? '…' : ''}` });
 
-    return { summary, byDay, byPeriod, byDayPeriod, byHall, byCourse, bySectionType, schedule, absenceDetails, committees, calls, early, callsByType, callsByHall, notes };
+    return { summary, byDay, byPeriod, byDayPeriod, byHall, byCourse, bySectionType, schedule, absenceDetails, committees, calls, early, callsByType, callsByHall, notes,
+      exams: examList, examsCompleted: examsBy('completed'), examsRunning: examsBy('running'), examsUpcoming: examsBy('upcoming') };
   };
 
   // ---------------------------------------------- مجموع الغياب لمجموعة صفوف (صفحة لجنة الدعم)

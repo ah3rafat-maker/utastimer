@@ -36,9 +36,14 @@ const ROLE_LABELS = {
   deputy: "نائب رئيس لجنة دعم ومراقبة الامتحانات",
   chair: "رئيس لجنة دعم ومراقبة الامتحانات",
   dean: "عميد الكلية",
-  member: "عضو لجنة دعم ومراقبة الامتحانات"
+  asstdean: "مساعد العميد للشئون الأكاديمية والبحث العلمي",
+  member: "عضو لجنة دعم ومراقبة الامتحانات",
+  other: "أخرى"
 };
-const ROLE_KEYS = ["owner", "deputy", "chair", "dean", "member"];
+const ROLE_KEYS = ["owner", "deputy", "chair", "dean", "asstdean", "member", "other"];
+const TITLE_KEY_RE = /^t[0-9a-f]{10}$/;   // مفتاح المسمّى الوظيفي لدور «أخرى» (يحسبه الخادم ويخزّنه في مستند الحساب)
+// اسم الدور كما يُعرض: دور «أخرى» يُعرض بمسماه الوظيفي
+function roleLabelOf(role, title){ return role === "other" ? (String(title || "").trim() || ROLE_LABELS.other) : (ROLE_LABELS[role] || ""); }
 // صلاحيات الأدوار القابلة للضبط من مدير النظام (مستند settings/permissions بمفاتيح مسطّحة مثل chair_stats).
 // ما تفرضه قواعد Firestore فعليًا: stats (قراءة بيانات الإحصائيات) و notesRead / notesWrite. أما exportPdf / exportXlsx فتحكم الواجهة فقط
 // (من يقرأ البيانات يستطيع تقنيًا تصديرها بأدواته الخاصة).
@@ -50,14 +55,20 @@ const PERM_ITEMS = [
   ["notesWrite", "كتابة ملاحظات اللجنة"],
   ["manage", "إدارة النظام والحسابات والإعدادات"]   // يضبطها مدير النظام وحده؛ تفتح أقسام الإدارة وكتابة الإعدادات وحسابات الأعضاء
 ];
-const PERM_ROLE_COLS = ["deputy", "chair", "dean", "member"];
+const PERM_ROLE_COLS = ["deputy", "chair", "dean", "asstdean", "member"];   // أعمدة الأدوار الثابتة؛ تُضاف إليها أعمدة المسمّيات الوظيفية لدور «أخرى»
 const PERM_DEFAULTS = {   // يجب أن تطابق permDefault() في firestore.rules
   deputy: { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 1, manage: 1 },
   chair:  { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, manage: 0 },
   dean:   { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, manage: 0 },
+  asstdean: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 0, manage: 0 },
+  other:  { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 0, manage: 0 },
   member: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 1, manage: 0 }
 };
 let rolePerms = {};
+let customPerms = {};   // صلاحيات المسمّيات الوظيفية (دور «أخرى»): titleKey → { title, stats, exportPdf, … }
+let adminTitle = "";
+let adminTitleKey = "";
+let adminPermRole = "";   // معرّف الدور في الصلاحيات: الدور نفسه، أو other:<titleKey>
 let permsUnsubscribe = null;
 const NOTE_TYPES = {
   primary_absent: "غياب مراقب أساسي",
@@ -277,6 +288,11 @@ function adminSessionActive(){
   return staffSessionActive() && can("manage");
 }
 function permValue(role, key){
+  if (typeof role === "string" && role.startsWith("other:")) {   // مسمّى وظيفي مخصّص
+    const c = customPerms[role.slice(6)];
+    if (c && typeof c[key] === "boolean") return c[key];
+    return !!PERM_DEFAULTS.other[key];
+  }
   const k = role + "_" + key;
   if (Object.prototype.hasOwnProperty.call(rolePerms, k) && typeof rolePerms[k] === "boolean") return rolePerms[k];
   return !!(PERM_DEFAULTS[role] && PERM_DEFAULTS[role][key]);
@@ -285,9 +301,10 @@ function permValue(role, key){
 function can(key){
   if (!staffSessionActive()) return false;
   if (adminRole === "owner") return true;
-  if (key === "notesRead" || key === "notesAny") return permValue(adminRole, "notesRead") || permValue(adminRole, "notesWrite");
-  if (key === "exportPdf" || key === "exportXlsx") return permValue(adminRole, "stats") && permValue(adminRole, key);
-  return permValue(adminRole, key);
+  const pr = adminPermRole || adminRole;
+  if (key === "notesRead" || key === "notesAny") return permValue(pr, "notesRead") || permValue(pr, "notesWrite");
+  if (key === "exportPdf" || key === "exportXlsx") return permValue(pr, "stats") && permValue(pr, key);
+  return permValue(pr, key);
 }
 function sessionCanViewStats(){ return can("stats"); }
 function sessionCanWriteNotes(){ return can("notesWrite"); }
@@ -318,7 +335,9 @@ async function resolveStaffIdentity(user){
     const tr = await user.getIdTokenResult();
     const authTime = Number(tr && tr.claims && tr.claims.auth_time) || 0;
     if (authTime && authTime < Number(d.tokensValidAfter || 0)) return null;   // جلسة أقدم من تغيير الرمز/الدور
-    return { role: d.role, name: String(d.name || "").slice(0, 80) || email };
+    const title = d.role === "other" ? String(d.title || "").slice(0, 60) : "";
+    const titleKey = d.role === "other" && TITLE_KEY_RE.test(String(d.titleKey || "")) ? String(d.titleKey) : "";
+    return { role: d.role, name: String(d.name || "").slice(0, 80) || email, title, titleKey, mustChange: d.mustChangePassword === true };
   } catch (err) {
     console.error(err);
     return null;
@@ -335,6 +354,7 @@ async function checkOwnSupportSession(uid){
   } catch { return false; }
 }
 let authStateSerial = 0;
+let pendingLoginCode = "";   // الرمز الذي كتبه صاحب الحساب للتو (يُحفظ في الذاكرة لحظات لإعادة التوثيق عند تغيير رمزه المؤقت فقط)
 let supportLoginInFlight = false;   // أثناء إنشاء جلسة الدعم لا يُسمح لفحص قديم بالكتابة فوق النتيجة
 async function handleAuthStateChanged(user){
   const serial = ++authStateSerial;
@@ -370,13 +390,24 @@ async function handleAuthStateChanged(user){
     try { await cloudAuth.signOut(); } catch {}
     return;
   }
+  if (ident.mustChange) {
+    // رمز مؤقت وضعه المدير: لا جلسة إدارة ولا قراءة لأي بيانات (القواعد تمنعها أيضًا) حتى يختار صاحب الحساب رمزًا جديدًا
+    setCloudStatus("يلزم تغيير الرمز المؤقت قبل المتابعة.");
+    syncAuthDependentUi();
+    openPasswordModal(true);
+    return;
+  }
+  pendingLoginCode = "";
   adminAuthorized = true;
   adminUserEmail = email;
   adminRole = ident.role;
   adminName = ident.name;
+  adminTitle = ident.title || "";
+  adminTitleKey = ident.titleKey || "";
+  adminPermRole = adminRole === "other" ? "other:" + adminTitleKey : adminRole;
   await loadPermsOnce();                 // الصلاحيات قبل رسم الواجهة كي لا تظهر أقسام ثم تختفي
   if (serial !== authStateSerial) return;
-  setCloudStatus(`متصل بالمزامنة السحابية: ${ident.name} (${ROLE_LABELS[ident.role]})`);
+  setCloudStatus(`متصل بالمزامنة السحابية: ${ident.name} (${roleLabelOf(ident.role, ident.title)})`);
   syncAuthDependentUi();
 }
 function initCloudAuth(){
@@ -640,8 +671,6 @@ let endHandled = false;
 let halfHandled = false;
 let fifteenMinuteHandled = false;
 let startHandled = false;
-let adminInactivityTimer = null;
-let adminWarningTimer = null;
 let modalResolve = null;
 let audioCtx = null;
 let pendingExcelRows = null;
@@ -2352,6 +2381,10 @@ function adminLogout(){
   adminAuthorized = false;
   adminRole = "";
   adminName = "";
+  adminTitle = "";
+  adminTitleKey = "";
+  adminPermRole = "";
+  customPerms = {};
   if (staffUnsubscribe) { try { staffUnsubscribe(); } catch {} staffUnsubscribe = null; }
   if (notesUnsubscribe) { try { notesUnsubscribe(); } catch {} notesUnsubscribe = null; }
   if (permsUnsubscribe) { try { permsUnsubscribe(); } catch {} permsUnsubscribe = null; }
@@ -2366,43 +2399,62 @@ function adminLogout(){
   if (window.UTASStatsUI) window.UTASStatsUI.onLogout();
 }
 function clearAdminInactivityTimers(){
-  if (adminInactivityTimer) clearTimeout(adminInactivityTimer);
-  if (adminWarningTimer) clearTimeout(adminWarningTimer);
-  adminInactivityTimer = null;
-  adminWarningTimer = null;
+  if (adminIdleCheckTimer) clearInterval(adminIdleCheckTimer);
+  adminIdleCheckTimer = null;
 }
-// مهلة الخمول: 15 دقيقة بلا أي نشاط (حركة/نقر/كتابة/تمرير)، ثم تنبيه ظاهر لمدة دقيقة قبل الخروج.
-const ADMIN_IDLE_MS = 15 * 60 * 1000;
+// مهلة الخمول: 5 دقائق بلا أي نشاط حقيقي للمستخدم (حركة فعلية للمؤشر/نقر/كتابة/لمس/عجلة)، ثم تنبيه ظاهر لمدة دقيقة قبل الخروج.
+// الفحص يقارن توقيت آخر نشاط بالساعة كل ثانيتين (لا يعتمد على مؤقت واحد طويل قد يُلغى أو يتأخر)، فيعمل بعد نوم الجهاز أيضًا.
+const ADMIN_IDLE_MS = 5 * 60 * 1000;
 const ADMIN_IDLE_WARN_MS = 60 * 1000;
 let adminIdleWarningOpen = false;
+let adminLastActivity = Date.now();
+let adminIdleCheckTimer = null;
+function adminIdleLimits(){
+  const o = window.UTAS_IDLE_OVERRIDE;                 // ربط للاختبارات الآلية فقط (يقصّر المهلة)
+  return { idle: (o && o.idleMs > 0) ? o.idleMs : ADMIN_IDLE_MS, warn: (o && o.warnMs > 0) ? o.warnMs : ADMIN_IDLE_WARN_MS };
+}
 function resetAdminInactivity(){
   if (location.hash !== "#admin" || !staffSessionActive()) return;
   if (adminIdleWarningOpen) return;   // أثناء التنبيه: لا يُلغيه إلا ضغط "البقاء متصلًا"
-  clearAdminInactivityTimers();
-  adminInactivityTimer = setTimeout(showAdminInactivityWarning, ADMIN_IDLE_MS);
+  adminLastActivity = Date.now();
+  if (!adminIdleCheckTimer) adminIdleCheckTimer = setInterval(adminIdleTick, 2000);
+}
+function adminIdleTick(){
+  if (location.hash !== "#admin" || !staffSessionActive()) { clearAdminInactivityTimers(); return; }
+  if (adminIdleWarningOpen) return;
+  if (Date.now() - adminLastActivity >= adminIdleLimits().idle) showAdminInactivityWarning();
 }
 async function showAdminInactivityWarning(){
-  if (location.hash !== "#admin" || !staffSessionActive()) return;
+  if (location.hash !== "#admin" || !staffSessionActive() || adminIdleWarningOpen) return;
   adminIdleWarningOpen = true;
   let stay = false;
   try {
     stay = await showConfirmModal("", "تنبيه الخصوصية", {
       yesText: "البقاء متصلًا", noText: "تسجيل الخروج",
-      autoAfterMs: ADMIN_IDLE_WARN_MS, autoAnswer: false,
+      autoAfterMs: adminIdleLimits().warn, autoAnswer: false,
       countdownText: sec => `لم يُسجَّل أي نشاط منذ فترة. سيتم تسجيل خروجك تلقائيًا بعد ${sec} ثانية حفاظًا على خصوصية البيانات. هل تريد البقاء متصلًا؟`
     });
-  } finally { adminIdleWarningOpen = false; }
+  } catch (err) { console.error(err); stay = false; }
+  finally { adminIdleWarningOpen = false; }
   if (stay) resetAdminInactivity();
   else adminLogout();
 }
 function attachAdminActivityWatchers(){
-  // مرحلة الالتقاط (capture) لأن أحداث scroll لا تفور، ولتشمل العناصر الداخلية القابلة للتمرير.
-  ["mousemove","mousedown","pointerdown","pointermove","keydown","touchstart","touchmove","click","input","change","scroll","wheel"].forEach(ev => {
-    document.addEventListener(ev, () => {
-      const adminPage = document.getElementById("adminPage");
-      if (adminPage && !adminPage.classList.contains("hidden")) resetAdminInactivity();
-    }, { passive:true, capture:true });
-  });
+  // نشاط المستخدم الحقيقي فقط: حركة المؤشر تُحتسب إن تغيّر موضعه فعلًا (المتصفح قد يُطلق mousemove وهميًا عند تغيّر محتوى الصفحة
+  // تحت مؤشر ساكن، وهذا كان يمنع انتهاء المهلة)، ولا يُحتسب scroll لأنه قد يحدث برمجيًا.
+  let lx = null, ly = null;
+  const mark = () => {
+    const adminPage = document.getElementById("adminPage");
+    if (adminPage && !adminPage.classList.contains("hidden")) resetAdminInactivity();
+  };
+  ["mousemove", "pointermove"].forEach(ev => document.addEventListener(ev, e => {
+    const x = e.screenX, y = e.screenY;
+    if (lx === x && ly === y) return;
+    const first = lx === null;
+    lx = x; ly = y;
+    if (!first) mark();
+  }, { passive: true, capture: true }));
+  ["mousedown", "pointerdown", "keydown", "touchstart", "touchmove", "click", "input", "change", "wheel"].forEach(ev => document.addEventListener(ev, mark, { passive: true, capture: true }));
 }
 // لوحة الإعدادات تظهر فقط عند وجود جلسة عضو حقيقية وموثّقة (وليس بناءً على علامة في sessionStorage).
 // ما يظهر منها يتبع الدور (data-roles)، والمنع الفعلي تفرضه قواعد Firestore.
@@ -2419,8 +2471,9 @@ function paintAdminIdentity(){
   const box = document.getElementById("adminIdentity");
   const out = document.getElementById("adminLogoutBtn");
   const on = staffSessionActive();
-  if (box) box.innerHTML = on ? `${dataHtml(adminName)} — ${escapeHtml(ROLE_LABELS[adminRole] || "")}` : "";
+  if (box) box.innerHTML = on ? `${dataHtml(adminName)} — ${adminRole === "other" ? dataHtml(roleLabelOf(adminRole, adminTitle)) : escapeHtml(ROLE_LABELS[adminRole] || "")}` : "";
   if (out) out.classList.toggle("hidden", !on);
+  document.getElementById("changeOwnCodeBtn")?.classList.toggle("hidden", !on || adminRole === "owner");   // المالك يدخل بحساب Google: لا رمز له
 }
 function defaultSectionForRole(){
   // أول قسم ظاهر في الشريط الجانبي لهذا الدور
@@ -3362,6 +3415,7 @@ function initAdmin(){
   initEditTools();
   initManualExamForm();
   initStaffManagement();
+  initPasswordChange();
   initPermMatrix();
 }
 
@@ -3384,6 +3438,7 @@ async function staffLogin(){
     // الجلسة تنتهي بإغلاق التبويب. التحقق من الدور يتم في handleAuthStateChanged (مصدر واحد للحقيقة).
     await cloudAuth.setPersistence(window.firebase.auth.Auth.Persistence.SESSION);
     await cloudAuth.signInWithEmailAndPassword(email, code);
+    pendingLoginCode = code;
     if (codeEl) codeEl.value = "";
   } catch (err) {
     const c = err && err.code;
@@ -3395,6 +3450,74 @@ async function staffLogin(){
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+// ---------------------------------------------------------------- تغيير رمز الدخول الشخصي (كل أصحاب حسابات البريد/الرمز)
+// إلزامي عند الدخول برمز مؤقت (حساب جديد أو رمز أعاده المدير)، ومتاح لاحقًا من زر «تغيير رمز الدخول».
+// الخطوات: إعادة توثيق بالرمز الحالي (يتحقق منه Firebase نفسه) ← دالة الخادم changePassword (تفرض شروط الرمز وتُبطل الجلسات القديمة) ← دخول جديد بالرمز الجديد.
+let passwordModalForced = false;
+function pwEls(){ return { modal: document.getElementById("passwordModal"), cur: document.getElementById("pwCurrent"), curWrap: document.getElementById("pwCurrentWrap"), neu: document.getElementById("pwNew"), conf: document.getElementById("pwConfirm"), err: document.getElementById("pwError"), note: document.getElementById("passwordModalNote"), save: document.getElementById("pwSaveBtn"), cancel: document.getElementById("pwCancelBtn") }; }
+function openPasswordModal(forced){
+  const e = pwEls();
+  if (!e.modal) return;
+  passwordModalForced = !!forced;
+  e.cur.value = ""; e.neu.value = ""; e.conf.value = ""; e.err.textContent = ""; e.err.style.color = "";
+  e.note.classList.toggle("hidden", !forced);
+  e.curWrap.classList.toggle("hidden", !!(forced && pendingLoginCode));   // وصل للتو برمزه المؤقت: لا حاجة لإعادة كتابته
+  e.cancel.textContent = forced ? "تسجيل الخروج" : "إلغاء";
+  e.modal.classList.remove("hidden");
+  (forced && pendingLoginCode ? e.neu : e.cur).focus();
+}
+function closePasswordModal(){
+  const e = pwEls();
+  if (e.modal) e.modal.classList.add("hidden");
+  [e.cur, e.neu, e.conf].forEach(x => { if (x) x.value = ""; });
+  pendingLoginCode = "";
+  passwordModalForced = false;
+}
+async function submitPasswordChange(){
+  const e = pwEls();
+  const u = cloudAuth && cloudAuth.currentUser;
+  if (!u || u.isAnonymous || !u.email) { e.err.textContent = "انتهت الجلسة. سجّل الدخول من جديد."; return; }
+  const current = e.curWrap.classList.contains("hidden") ? pendingLoginCode : e.cur.value;
+  const next = e.neu.value, again = e.conf.value;
+  if (!current) { e.err.textContent = "أدخل الرمز الحالي."; return; }
+  const ce = validateStaffCodeClient(next);
+  if (ce) { e.err.textContent = ce.replace("رمز الدخول", "الرمز الجديد"); return; }
+  if (next !== again) { e.err.textContent = "تأكيد الرمز لا يطابق الرمز الجديد."; return; }
+  if (next === current) { e.err.textContent = "اختر رمزًا مختلفًا عن الحالي."; return; }
+  e.save.disabled = true; e.err.textContent = "";
+  const email = normalizeEmail(u.email);
+  try {
+    try { await u.reauthenticateWithCredential(window.firebase.auth.EmailAuthProvider.credential(email, current)); }
+    catch (err) {
+      const c = err && err.code;
+      e.err.textContent = c === "auth/too-many-requests" ? "محاولات كثيرة خاطئة. انتظر قليلًا ثم أعد المحاولة." : (c === "auth/network-request-failed" ? "تعذر الاتصال بالإنترنت. أعد المحاولة." : "الرمز الحالي غير صحيح.");
+      return;
+    }
+    await postStaffApi(await u.getIdToken(true), { action: "changePassword", password: next });
+    // الخادم أبطل الجلسات القديمة: ندخل فورًا بالرمز الجديد
+    const forced = passwordModalForced;
+    await cloudAuth.signInWithEmailAndPassword(email, next);
+    if (forced) { closePasswordModal(); await handleAuthStateChanged(cloudAuth.currentUser); }   // نفس المستخدم: لا يُطلق المتصفح حدث تغيّر جديد، فنعيد فحص الهوية الآن
+    else {
+      [e.cur, e.neu, e.conf].forEach(x => { x.value = ""; });
+      e.err.style.color = "#166534"; e.err.textContent = "تم تغيير رمز الدخول.";
+      setTimeout(() => { if (!e.modal.classList.contains("hidden")) { closePasswordModal(); e.err.style.color = ""; e.err.textContent = ""; } }, 1500);
+    }
+  } catch (err) {
+    e.err.textContent = (err && err.message) || "تعذر تغيير الرمز.";
+  } finally { e.save.disabled = false; }
+}
+function initPasswordChange(){
+  const e = pwEls();
+  document.getElementById("changeOwnCodeBtn")?.addEventListener("click", () => openPasswordModal(false));
+  e.save?.addEventListener("click", submitPasswordChange);
+  e.cancel?.addEventListener("click", () => {
+    const forced = passwordModalForced;
+    closePasswordModal();
+    if (forced && cloudAuth && cloudAuth.currentUser) cloudAuth.signOut().catch(() => {});
+  });
+  [e.cur, e.neu, e.conf].forEach(x => x?.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); submitPasswordChange(); } }));
 }
 // ---- حقول التاريخ: التقويم يظهر عند الضغط على الحقل، والقيمة بصيغة YYYY-MM-DD، ويُملأ اسم اليوم تلقائيًا
 const ARABIC_WEEKDAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
@@ -3475,21 +3598,36 @@ function sanitizePerms(d){
   PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => { const v = d && d[r + "_" + k]; if (typeof v === "boolean") out[r + "_" + k] = v; }));
   return out;
 }
+function sanitizeCustomPerms(d){
+  const out = {};
+  const c = d && d.custom;
+  if (c && typeof c === "object" && !Array.isArray(c)) {
+    Object.keys(c).slice(0, 40).forEach(k => {
+      const e = c[k];
+      if (!TITLE_KEY_RE.test(k) || !e || typeof e !== "object") return;
+      const o = { title: String(e.title || "").slice(0, 60) };
+      PERM_ITEMS.forEach(([pk]) => { if (typeof e[pk] === "boolean") o[pk] = e[pk]; });
+      out[k] = o;
+    });
+  }
+  return out;
+}
+function applyPermsData(data){ rolePerms = sanitizePerms(data); customPerms = sanitizeCustomPerms(data); }
 async function loadPermsOnce(){
-  rolePerms = {};
+  rolePerms = {}; customPerms = {};
   const d = firestoreDoc(PERMS_DOC);
   if (!d) return;
   try {
     const snap = await Promise.race([d.get(), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 5000))]);
-    rolePerms = snap && snap.exists ? sanitizePerms(snap.data()) : {};
-  } catch (err) { console.error(err); rolePerms = {}; }   // يُعتمد الافتراضي عند تعذّر القراءة
+    applyPermsData(snap && snap.exists ? snap.data() : null);
+  } catch (err) { console.error(err); rolePerms = {}; customPerms = {}; }   // يُعتمد الافتراضي عند تعذّر القراءة
 }
 function startPermsListener(){
   if (permsUnsubscribe) return;
   const d = firestoreDoc(PERMS_DOC);
   if (!d) return;
   permsUnsubscribe = d.onSnapshot(snap => {
-    rolePerms = snap.exists ? sanitizePerms(snap.data()) : {};
+    applyPermsData(snap.exists ? snap.data() : null);
     onPermissionsChanged();
   }, err => console.error(err));
 }
@@ -3506,20 +3644,46 @@ function onPermissionsChanged(){
   if (!permMatrixDirty) renderPermMatrix();
 }
 let permMatrixDirty = false;
+// أعمدة المسمّيات الوظيفية لدور «أخرى»: عمود لكل مسمّى مختلف بين الحسابات الحالية (يأتي من قائمة الحسابات التي يراها مدير النظام)
+function customColumns(){
+  const seen = new Map();
+  staffRowsCache.forEach(r => { if (r.role === "other" && TITLE_KEY_RE.test(String(r.titleKey || ""))) seen.set(r.titleKey, String(r.title || "").slice(0, 60)); });
+  return [...seen].map(([key, title]) => ({ id: "other:" + key, key, title })).sort((a, b) => a.title.localeCompare(b.title, "ar"));
+}
+const permColsNow = () => PERM_ROLE_COLS.concat(customColumns().map(c => c.id));
+function permDefaultFor(roleId, key){ return !!(PERM_DEFAULTS[String(roleId).startsWith("other:") ? "other" : roleId] || {})[key]; }
 function permMatrixState(){
   const st = {};
   PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => {
     const cb = document.querySelector(`[data-perm-cb="${r}_${k}"]`);
     st[r + "_" + k] = cb ? !!cb.checked : permValue(r, k);
   }));
+  // المسمّيات الوظيفية: ما في الجدول يُحدَّث، وما غاب حسابه يُحتفظ بصلاحياته كما هي (يُعاد استعمالها إن عاد المسمّى)
+  const custom = {};
+  Object.keys(customPerms).forEach(k => { custom[k] = Object.assign({}, customPerms[k]); });
+  customColumns().forEach(c => {
+    const e = { title: c.title };
+    PERM_ITEMS.forEach(([k]) => {
+      const cb = document.querySelector(`[data-perm-cb="${c.id}_${k}"]`);
+      e[k] = cb ? !!cb.checked : permValue(c.id, k);
+    });
+    custom[c.key] = e;
+  });
+  const keys = Object.keys(custom);
+  if (keys.length > 40) {   // حدّ القواعد: 40 مسمّى؛ تُحذف أقدم المهجورة أولًا
+    const live = new Set(customColumns().map(c => c.key));
+    keys.filter(k => !live.has(k)).slice(0, keys.length - 40).forEach(k => { delete custom[k]; });
+  }
+  st.custom = custom;
   return st;
 }
 function renderPermMatrix(){
   const box = document.getElementById("permMatrix");
   if (!box || adminRole !== "owner") return;
-  const roleName = { deputy: "نائب الرئيس", chair: "رئيس اللجنة", dean: "عميد الكلية", member: "عضو اللجنة" };
-  const head = `<tr><th scope="col">الصلاحية</th><th scope="col" class="fixed-col">مدير النظام</th>${PERM_ROLE_COLS.map(r => `<th scope="col">${roleName[r]}</th>`).join("")}</tr>`;
-  const rows = PERM_ITEMS.map(([k, label]) => `<tr${k === "manage" ? ' class="perm-row-manage"' : ""}><th scope="row">${escapeHtml(label)}</th><td class="fixed-col"><span class="perm-fixed" title="ثابتة">✓</span></td>${PERM_ROLE_COLS.map(r => `<td><label class="perm-check"><input type="checkbox" data-perm-cb="${r}_${k}" ${permValue(r, k) ? "checked" : ""} aria-label="${escapeHtml(label)} — ${roleName[r]}"><span class="perm-box"></span></label></td>`).join("")}</tr>`).join("");
+  const roleName = { deputy: "نائب الرئيس", chair: "رئيس اللجنة", dean: "عميد الكلية", asstdean: "مساعد العميد", member: "عضو اللجنة" };
+  const cols = PERM_ROLE_COLS.map(r => ({ id: r, name: escapeHtml(roleName[r]), plain: roleName[r] })).concat(customColumns().map(c => ({ id: c.id, name: dataHtml(c.title), plain: c.title })));
+  const head = `<tr><th scope="col">الصلاحية</th><th scope="col" class="fixed-col">مدير النظام</th>${cols.map(c => `<th scope="col">${c.name}</th>`).join("")}</tr>`;
+  const rows = PERM_ITEMS.map(([k, label]) => `<tr${k === "manage" ? ' class="perm-row-manage"' : ""}><th scope="row">${escapeHtml(label)}</th><td class="fixed-col"><span class="perm-fixed" title="ثابتة">✓</span></td>${cols.map(c => `<td><label class="perm-check"><input type="checkbox" data-perm-cb="${c.id}_${k}" ${permValue(c.id, k) ? "checked" : ""} aria-label="${escapeHtml(label)} — ${escapeHtml(c.plain)}"><span class="perm-box"></span></label></td>`).join("")}</tr>`).join("");
   box.innerHTML = `<table class="perm-table"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
   applyPermDependencies(null);
 }
@@ -3527,7 +3691,7 @@ function renderPermMatrix(){
 // وكتابة الملاحظات تحتاج عرضها؛ فتفعيل التابع يفعّل المتطلَّب، وإلغاء المتطلَّب يلغي التابع.
 function applyPermDependencies(changed){
   const notes = [];
-  PERM_ROLE_COLS.forEach(r => {
+  permColsNow().forEach(r => {
     const g = k => document.querySelector(`[data-perm-cb="${r}_${k}"]`);
     const stats = g("stats"), pdf = g("exportPdf"), xl = g("exportXlsx"), nr = g("notesRead"), nw = g("notesWrite");
     [stats, pdf, xl, nr, nw].forEach(c => { if (c) c.disabled = false; });
@@ -3572,7 +3736,7 @@ async function savePermMatrix(){
   } finally { if (btn) btn.disabled = false; }
 }
 function resetPermMatrix(){
-  PERM_ROLE_COLS.forEach(r => PERM_ITEMS.forEach(([k]) => { const cb = document.querySelector(`[data-perm-cb="${r}_${k}"]`); if (cb) { cb.checked = !!PERM_DEFAULTS[r][k]; cb.disabled = false; } }));
+  permColsNow().forEach(r => PERM_ITEMS.forEach(([k]) => { const cb = document.querySelector(`[data-perm-cb="${r}_${k}"]`); if (cb) { cb.checked = permDefaultFor(r, k); cb.disabled = false; } }));
   applyPermDependencies(null);
   permMatrixDirty = true;
   setPermsStatus("أُعيدت القيم الافتراضية في الجدول. اضغط «حفظ الصلاحيات» لاعتمادها.");
@@ -3590,7 +3754,9 @@ function initPermMatrix(){
 async function callStaffApi(payload){
   const u = cloudAuth && cloudAuth.currentUser;
   if (!u || u.isAnonymous || !adminSessionActive()) throw Object.assign(new Error("انتهت الجلسة. سجّل الدخول من جديد."), { code: "no-session" });
-  const token = await u.getIdToken(true);
+  return postStaffApi(await u.getIdToken(true), payload);
+}
+async function postStaffApi(token, payload){
   let res;
   try {
     res = await fetch(STAFF_API_PATH, {
@@ -3636,7 +3802,7 @@ function renderStaffList(){
     const off = r.disabled === true;
     return `<div class="staff-row${off ? " is-disabled" : ""}">
       <div class="who"><strong data-no-i18n>${escapeHtml(r.name || r.email)}</strong>
-        <span>${escapeHtml(ROLE_LABELS[r.role] || r.role)}${off ? ' <span class="staff-badge off">معطّل</span>' : ""}${self ? ' <span class="staff-badge">حسابك</span>' : ""}</span>
+        <span>${r.role === "other" ? dataHtml(roleLabelOf(r.role, r.title)) : escapeHtml(ROLE_LABELS[r.role] || r.role)}${r.mustChangePassword === true ? ' <span class="staff-badge off">رمز مؤقت</span>' : ""}${off ? ' <span class="staff-badge off">معطّل</span>' : ""}${self ? ' <span class="staff-badge">حسابك</span>' : ""}</span>
         <span class="mail">${escapeHtml(r.email)}</span></div>
       <div class="ops">
         <button type="button" data-staff-edit="${escapeHtml(r.email)}">تعديل / رمز جديد</button>
@@ -3654,6 +3820,7 @@ function loadStaffList(){
   staffUnsubscribe = cloudDb.collection("staff").onSnapshot(snap => {
     staffRowsCache = snap.docs.map(d => ({ email: normalizeEmail(d.id), ...(d.data() || {}) })).filter(r => r.email);
     renderStaffList();
+    if (!permMatrixDirty && adminRole === "owner") renderPermMatrix();   // مسمّى وظيفي جديد = عمود جديد في الصلاحيات
   }, err => {
     console.error(err);
     box.innerHTML = '<p class="soft-note">تعذر تحميل قائمة الحسابات. تحقق من قواعد Firestore.</p>';
@@ -3678,16 +3845,19 @@ async function addStaffAccount(){
   if (name.length < 2 || name.length > 80) return setStaffStatus("أدخل الاسم الكامل (حرفان على الأقل).", true);
   if (!/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(email) || email.length > 254) return setStaffStatus("أدخل بريدًا إلكترونيًا صحيحًا.", true);
   if (email === PRIMARY_ADMIN_EMAIL) return setStaffStatus("هذا بريد مدير النظام.", true);
-  if (!["deputy", "chair", "dean", "member"].includes(role)) return setStaffStatus("اختر الدور.", true);
+  if (!["deputy", "chair", "dean", "asstdean", "member", "other"].includes(role)) return setStaffStatus("اختر الدور.", true);
+  const title = role === "other" ? String(document.getElementById("staffNewTitle")?.value || "").replace(/\s+/g, " ").trim() : "";
+  if (role === "other" && (title.length < 2 || title.length > 60)) return setStaffStatus("أدخل المسمى الوظيفي (حرفان على الأقل).", true);
   const codeErr = validateStaffCodeClient(code);
   if (codeErr) return setStaffStatus(codeErr, true);
   if (btn) btn.disabled = true;
   setStaffStatus("جارٍ إنشاء الحساب…");
   try {
-    await callStaffApi({ action: "create", email, name, role, password: code });
+    await callStaffApi(Object.assign({ action: "create", email, name, role, password: code }, role === "other" ? { title } : {}));
     setStaffStatus(`تم إنشاء حساب «${name}». انسخ رمز الدخول الظاهر في الخانة الآن وسلّمه لصاحبه بطريقة آمنة؛ لن يظهر مرة أخرى ويُمسح من الشاشة خلال دقيقتين.`);
     if (nameEl) nameEl.value = "";
     if (emailEl) emailEl.value = "";
+    const te = document.getElementById("staffNewTitle"); if (te) te.value = "";
     scheduleStaffCodeWipe();
   } catch (err) {
     setStaffStatus(err.message || "تعذر إنشاء الحساب.", true);
@@ -3709,6 +3879,8 @@ function openStaffEdit(email){
   const roleSel = document.getElementById("staffEditRole");
   roleSel.value = row.role;
   roleSel.disabled = row.email === adminUserEmail;   // لا يغيّر المرء دور نفسه
+  const ti = document.getElementById("staffEditTitle2"); if (ti) { ti.value = row.role === "other" ? String(row.title || "") : ""; ti.disabled = row.email === adminUserEmail; }
+  toggleTitleField("staffEditRole", "staffEditTitleWrap");
   document.getElementById("staffEditCode").value = "";
   document.getElementById("staffEditError").textContent = "";
   modal.classList.remove("hidden");
@@ -3726,9 +3898,14 @@ async function saveStaffEdit(){
   const name = String(document.getElementById("staffEditName").value || "").replace(/\s+/g, " ").trim();
   const role = document.getElementById("staffEditRole").value;
   const code = document.getElementById("staffEditCode").value || "";
+  const title = String(document.getElementById("staffEditTitle2")?.value || "").replace(/\s+/g, " ").trim();
   const payload = { action: "update", email: row.email };
   if (name !== row.name) { if (name.length < 2 || name.length > 80) { errEl.textContent = "الاسم من حرفين إلى 80 حرفًا."; return; } payload.name = name; }
   if (role !== row.role && row.email !== adminUserEmail) payload.role = role;
+  if (role === "other" && row.email !== adminUserEmail && (role !== row.role || title !== String(row.title || ""))) {
+    if (title.length < 2 || title.length > 60) { errEl.textContent = "المسمى الوظيفي من حرفين إلى 60 حرفًا."; return; }
+    payload.title = title;
+  }
   if (code) { const ce = validateStaffCodeClient(code); if (ce) { errEl.textContent = ce; return; } payload.password = code; }
   if (Object.keys(payload).length === 2) { closeStaffEdit(); return; }
   const btn = document.getElementById("staffEditSaveBtn");
@@ -3757,7 +3934,15 @@ async function deleteStaffAccount(email){
   try { await callStaffApi({ action: "delete", email: row.email }); setStaffStatus("تم حذف الحساب."); }
   catch (err) { setStaffStatus(err.message || "تعذر حذف الحساب.", true); }
 }
+// حقل «المسمى الوظيفي» يظهر فقط حين يكون الدور «أخرى»
+function toggleTitleField(selectId, wrapId){
+  const sel = document.getElementById(selectId), wrap = document.getElementById(wrapId);
+  if (wrap && sel) wrap.classList.toggle("hidden", sel.value !== "other");
+}
 function initStaffManagement(){
+  document.getElementById("staffNewRole")?.addEventListener("change", () => toggleTitleField("staffNewRole", "staffNewTitleWrap"));
+  document.getElementById("staffEditRole")?.addEventListener("change", () => toggleTitleField("staffEditRole", "staffEditTitleWrap"));
+  toggleTitleField("staffNewRole", "staffNewTitleWrap");
   document.getElementById("staffAddBtn")?.addEventListener("click", addStaffAccount);
   document.getElementById("staffGenCodeBtn")?.addEventListener("click", () => { const el = document.getElementById("staffNewCode"); if (el) el.value = generateStaffCode(); });
   document.getElementById("staffEditGenBtn")?.addEventListener("click", () => { const el = document.getElementById("staffEditCode"); if (el) el.value = generateStaffCode(); });
@@ -4256,7 +4441,7 @@ window.UTASApp = {
   getAdminEmail: () => adminUserEmail,
   getAdminName: () => adminName,
   getAdminRole: () => adminRole,
-  getAdminRoleLabel: () => ROLE_LABELS[adminRole] || "",
+  getAdminRoleLabel: () => roleLabelOf(adminRole, adminTitle),
   isAdmin: () => sessionCanViewStats(),          // يحقّ له الاطلاع على الإحصائيات والتقارير (مدير/نائب/رئيس/عميد)
   canManage: () => adminSessionActive(),
   can: key => can(key),

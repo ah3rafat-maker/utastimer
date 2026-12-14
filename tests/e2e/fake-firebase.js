@@ -68,7 +68,14 @@
     const authTime = Math.floor(Date.now() / 1000);
     const claims = { email, email_verified: true, firebase: { sign_in_provider: provider }, auth_time: authTime };
     return Object.assign({ uid: 'uid-' + email, email, emailVerified: true, isAnonymous: false, providerData: [{ providerId: provider }],
-      getIdTokenResult: async () => ({ claims }), getIdToken: async () => 'fake.' + b64(claims) + '.sig' }, extra || {});
+      getIdTokenResult: async () => ({ claims }), getIdToken: async () => 'fake.' + b64(claims) + '.sig',
+      reauthenticateWithCredential: async cred => {   // يتحقق من الرمز الحالي ويجدّد auth_time كما يفعل Firebase
+        const a = window.__ACCOUNTS__[email];
+        window.__REAUTH_ATTEMPTS__ = (window.__REAUTH_ATTEMPTS__ || 0) + 1;
+        if (!a || !cred || a.password !== cred.password) throw Object.assign(new Error('wrong'), { code: 'auth/wrong-password' });
+        claims.auth_time = Math.floor(Date.now() / 1000);
+        return { user };
+      } }, extra || {});
   }
   const auth = () => ({
     get currentUser() { return user; },
@@ -87,6 +94,7 @@
     signOut: async () => { user = null; emit(); }
   });
   auth.GoogleAuthProvider = function () { this.setCustomParameters = () => {}; };
+  auth.EmailAuthProvider = { credential: (email, password) => ({ email, password }) };
   auth.Auth = { Persistence: { LOCAL: 'local', SESSION: 'session', NONE: 'none' } };
   window.firebase = { apps: [], initializeApp(cfg) { this.apps.push(cfg); return {}; }, firestore, auth };
 })();

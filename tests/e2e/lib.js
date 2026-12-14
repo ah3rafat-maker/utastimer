@@ -40,10 +40,7 @@ async function newPage(browser, docs, nowMs, opts) {
     if (/\/api\/staff(\?|$)/.test(u) && req.method() === 'POST') return staffApi(page, req, nowMs);
     req.continue();
   });
-  if (opts.idleScale) await page.evaluateOnNewDocument(() => {      // يسرّع مهلة الخمول للاختبار: 15د→6ث، 60ث→3ث
-    const st = window.setTimeout.bind(window);
-    window.setTimeout = (fn, ms, ...a) => st(fn, ms >= 900000 ? 6000 : (ms >= 60000 ? 3000 : ms), ...a);
-  });
+  if (opts.idleScale) await page.evaluateOnNewDocument(() => { window.UTAS_IDLE_OVERRIDE = { idleMs: 6000, warnMs: 3000 }; });   // يقصّر مهلة الخمول للاختبار: 5د→6ث، 60ث→3ث
   if (opts.captureDownloads) await page.evaluateOnNewDocument(() => {   // يلتقط ملفات التنزيل (Blob) بدل حفظها
     window.__DL__ = []; const blobs = new Map(); const cu = URL.createObjectURL.bind(URL);
     URL.createObjectURL = b => { const u = cu(b); blobs.set(u, b); return u; };

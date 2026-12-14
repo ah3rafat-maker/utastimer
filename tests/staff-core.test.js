@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { handle, OWNER_EMAIL, roleCanManage } = require('../lib/staff-core.js');
+const { handle, OWNER_EMAIL, roleCanManage, titleKeyOf } = require('../lib/staff-core.js');
 
 function makeEnv() {
   const staff = new Map(), users = new Map(), logs = []; let uid = 1; const revoked = [];
@@ -83,6 +83,7 @@ test('الاستيلاء على تسجيل مسبق: بريد سُجّل مسب�
 test('نائب الرئيس: يدير الحسابات، ولا يمسّ مالك النظام ولا نفسه', async () => {
   const e = makeEnv();
   await e.call(e.ownerTok, { ...NEW, email: 'dep@utas.edu.om', role: 'deputy', name: 'نائب الرئيس' });
+  e.staff.get('dep@utas.edu.om').mustChangePassword = false;   // سبق أن غيّر رمزه المؤقت
   const dep = e.addTok('p-dep', 'dep@utas.edu.om', 'password', { auth_time: 1800000000 });
   let r = await e.call(dep, { action: 'create', email: 'm1@utas.edu.om', name: 'عضو لجنة', role: 'member', password: 'Another-Str0ng!' });
   assert.equal(r.status, 200);
@@ -176,4 +177,106 @@ test('تعذّر قراءة الصلاحيات يوقف الطلب ولا يمن
   await assert.rejects(() => e.call(dep, NEW));
   assert.equal(e.users.size, 0);
   assert.equal((await e.call(e.ownerTok, NEW)).status, 200, 'المالك لا يحتاج قراءة الجدول');
+});
+
+test('دور «مساعد العميد»: يُنشأ بلا مسمّى، وافتراضيًا لا يدير الحسابات', async () => {
+  const e = makeEnv();
+  const r = await e.call(e.ownerTok, { ...NEW, email: 'as@utas.edu.om', role: 'asstdean', name: 'د. مساعد العميد', title: 'تجاهل' });
+  assert.equal(r.status, 200);
+  const d = e.staff.get('as@utas.edu.om');
+  assert.equal(d.role, 'asstdean'); assert.equal(d.title, undefined, 'المسمّى لا يُخزَّن لغير «أخرى»'); assert.equal(d.titleKey, undefined);
+  assert.equal(roleCanManage('asstdean', null), false);
+  assert.equal(roleCanManage('other', null), false);
+});
+
+test('دور «أخرى»: المسمّى الوظيفي مطلوب ويُنظَّف ويُحسب له مفتاح ثابت', async () => {
+  const e = makeEnv();
+  let r = await e.call(e.ownerTok, { ...NEW, email: 'o1@utas.edu.om', role: 'other', name: 'فلان' });
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'bad-title');
+  r = await e.call(e.ownerTok, { ...NEW, email: 'o1@utas.edu.om', role: 'other', name: 'فلان', title: '  مدير   الجودة <b> ' });
+  assert.equal(r.status, 200);
+  const d = e.staff.get('o1@utas.edu.om');
+  assert.equal(d.title, 'مدير الجودة b'); assert.match(d.titleKey, /^t[0-9a-f]{10}$/);
+  r = await e.call(e.ownerTok, { ...NEW, email: 'o2@utas.edu.om', role: 'other', name: 'علان', title: 'مدير الجودة' });
+  assert.equal(r.status, 200);
+  assert.equal(e.staff.get('o2@utas.edu.om').titleKey, titleKeyOf('مدير  الجودة'), 'نفس المسمّى بعد توحيد المسافات = نفس المفتاح');
+  r = await e.call(e.ownerTok, { ...NEW, email: 'o3@utas.edu.om', role: 'other', name: 'ثالث', title: 'x'.repeat(61) });
+  assert.equal(r.status, 400);
+  assert.notEqual(titleKeyOf('أمين السر'), titleKeyOf('مدير الجودة'));
+  assert.equal(titleKeyOf('QA Lead'), titleKeyOf('  qa   lead '));
+});
+
+test('تعديل: تغيير المسمّى يغيّر المفتاح ويُبطل الجلسات، وتغيير الدور من «أخرى» يحذف المسمّى', async () => {
+  const e = makeEnv();
+  await e.call(e.ownerTok, { ...NEW, email: 'o1@utas.edu.om', role: 'other', name: 'فلان', title: 'مدير الجودة' });
+  const k1 = e.staff.get('o1@utas.edu.om').titleKey;
+  e.revoked.length = 0;
+  let r = await e.call(e.ownerTok, { action: 'update', email: 'o1@utas.edu.om', title: 'أمين السر' });
+  assert.equal(r.status, 200); assert.notEqual(e.staff.get('o1@utas.edu.om').titleKey, k1); assert.equal(e.staff.get('o1@utas.edu.om').title, 'أمين السر');
+  assert.equal(e.revoked.length, 1);
+  r = await e.call(e.ownerTok, { action: 'update', email: 'o1@utas.edu.om', role: 'asstdean' });
+  assert.equal(r.status, 200); assert.equal(e.staff.get('o1@utas.edu.om').role, 'asstdean');
+  assert.equal(e.staff.get('o1@utas.edu.om').title, undefined); assert.equal(e.staff.get('o1@utas.edu.om').titleKey, undefined);
+  r = await e.call(e.ownerTok, { action: 'update', email: 'o1@utas.edu.om', role: 'other' });
+  assert.equal(r.status, 400, 'التحويل إلى «أخرى» بلا مسمّى مرفوض');
+  r = await e.call(e.ownerTok, { action: 'update', email: 'o1@utas.edu.om', role: 'other', title: 'مدير المختبر' });
+  assert.equal(r.status, 200); assert.equal(e.staff.get('o1@utas.edu.om').title, 'مدير المختبر');
+});
+
+test('الرمز المؤقت: الحساب الجديد وإعادة ضبط المدير لرمز غيره يُلزمان بتغييره، وتغيير النفس لا', async () => {
+  const e = makeEnv();
+  await e.call(e.ownerTok, NEW);
+  assert.equal(e.staff.get('dean@utas.edu.om').mustChangePassword, true);
+  e.staff.get('dean@utas.edu.om').mustChangePassword = false;
+  await e.call(e.ownerTok, { action: 'update', email: 'dean@utas.edu.om', password: 'Reset-By-Admin-77' });
+  assert.equal(e.staff.get('dean@utas.edu.om').mustChangePassword, true);
+  await e.call(e.ownerTok, { ...NEW, email: 'dep@utas.edu.om', role: 'deputy', name: 'نائب' });
+  const dep = e.addTok('p-dep', 'dep@utas.edu.om', 'password', { auth_time: 1800000000 });
+  e.staff.get('dep@utas.edu.om').mustChangePassword = true;
+  assert.equal((await e.call(dep, { ...NEW, email: 'zz@utas.edu.om' })).status, 403, 'نائب برمز مؤقت لا يدير الحسابات حتى يغيّره');
+  e.staff.get('dep@utas.edu.om').mustChangePassword = false;
+  assert.equal((await e.call(dep, { action: 'update', email: 'dep@utas.edu.om', password: 'Self-Changed-Pass-1' })).status, 200);
+  assert.equal(e.staff.get('dep@utas.edu.om').mustChangePassword, false, 'تغيير النائب لرمزه بنفسه لا يجعله مؤقتًا');
+});
+
+test('changePassword: كل صاحب حساب يغيّر رمزه بنفسه بجلسة حديثة ويُرفع عنه الإلزام', async () => {
+  const e = makeEnv();
+  await e.call(e.ownerTok, { ...NEW, email: 'mem@utas.edu.om', role: 'member', name: 'عضو' });
+  const uid = e.users.get('mem@utas.edu.om').uid;
+  const NOW_S = 1800000000;                       // now() = 1800000000000 ms
+  e.staff.get('mem@utas.edu.om').tokensValidAfter = NOW_S - 7200;
+  const fresh = e.addTok('t-fresh', 'mem@utas.edu.om', 'password', { auth_time: NOW_S - 30 });
+  const old = e.addTok('t-old', 'mem@utas.edu.om', 'password', { auth_time: NOW_S - 3600 });
+  assert.equal(e.staff.get('mem@utas.edu.om').mustChangePassword, true);
+  let r = await e.call(old, { action: 'changePassword', password: 'Fresh-Strong-Pass-5' });
+  assert.equal(r.status, 403); assert.equal(r.body.code, 'reauth');
+  r = await e.call(fresh, { action: 'changePassword', password: 'short' });
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'bad-password');
+  e.revoked.length = 0;
+  r = await e.call(fresh, { action: 'changePassword', password: 'Fresh-Strong-Pass-5' });
+  assert.equal(r.status, 200);
+  assert.equal(e.users.get('mem@utas.edu.om').password, 'Fresh-Strong-Pass-5');
+  const d = e.staff.get('mem@utas.edu.om');
+  assert.equal(d.mustChangePassword, false); assert.equal(d.passwordChangedAt, 1800000000000); assert.equal(d.tokensValidAfter, NOW_S);
+  assert.deepEqual(e.revoked, [uid], 'الجلسات القديمة تُبطل');
+  assert.ok(e.logs.some(l => l.action === 'تغيير الرمز الشخصي' && l.user === 'mem@utas.edu.om'));
+  assert.ok(!JSON.stringify(e.logs).includes('Fresh-Strong-Pass-5'), 'الرمز لا يُسجَّل');
+  assert.equal((await e.call(fresh, { ...NEW, email: 'q@utas.edu.om' })).status, 403, 'لا صلاحية إدارية من هذا الإجراء');
+});
+
+test('changePassword: ممنوع للمالك (Google) والمعطَّل وغير الموثّق وجلسة أقدم من تغيير الرمز ولغير المسجَّل', async () => {
+  const e = makeEnv();
+  const body = { action: 'changePassword', password: 'Fresh-Strong-Pass-5' };
+  assert.equal((await e.call(e.ownerTok, body)).status, 403);
+  assert.equal((await e.call(null, body)).status, 401);
+  assert.equal((await e.call('zzz', body)).status, 403);
+  e.staff.set('d@utas.edu.om', { email: 'd@utas.edu.om', role: 'member', disabled: true, tokensValidAfter: 0 });
+  const t1 = e.addTok('t1', 'd@utas.edu.om', 'password', { auth_time: 1799999990 });
+  assert.equal((await e.call(t1, body)).status, 403, 'معطَّل');
+  e.staff.set('d@utas.edu.om', { email: 'd@utas.edu.om', role: 'member', disabled: false, tokensValidAfter: 1799999995 });
+  assert.equal((await e.call(t1, body)).status, 403, 'جلسة أقدم من آخر تغيير');
+  const t2 = e.addTok('t2', 'd@utas.edu.om', 'password', { auth_time: 1799999999, email_verified: false });
+  assert.equal((await e.call(t2, body)).status, 403, 'بريد غير موثّق');
+  const t3 = e.addTok('t3', 'ghost@utas.edu.om', 'password', { auth_time: 1799999999 });
+  assert.equal((await e.call(t3, body)).status, 403, 'بلا مستند دور');
 });

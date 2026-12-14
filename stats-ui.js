@@ -24,7 +24,7 @@
     ds: null, fds: null, out: null, logoBuf: null, overlay: null
   };
 
-  const TABS = [['overview', 'نظرة عامة'], ['days', 'الأيام والفترات'], ['halls', 'القاعات'], ['courses', 'المقررات'], ['absence', 'تفاصيل الغياب'], ['support', 'الدعم'], ['notes', 'ملاحظات اللجنة'], ['schedule', 'الجدول']];
+  const TABS = [['overview', 'نظرة عامة'], ['days', 'الأيام والفترات'], ['halls', 'القاعات'], ['courses', 'المقررات'], ['examsCompleted', 'الاختبارات المكتملة'], ['examsRunning', 'الاختبارات الجارية'], ['examsUpcoming', 'الاختبارات المتبقية'], ['absence', 'تفاصيل الغياب'], ['support', 'الدعم'], ['notes', 'ملاحظات اللجنة'], ['schedule', 'الجدول']];
 
   // ------------------------------------------------------------------ بيانات
   function loadThreshold() {
@@ -54,7 +54,11 @@
   /** نموذج العرض/التصدير: يشمل ملاحظات اللجنة المصفّاة بنفس نطاق التقرير */
   // صلاحيات الجلسة الحالية (تحدّدها مصفوفة الصلاحيات في إدارة المنصة)
   const can = k => !!(app && app.can && app.can(k));
-  function repSections() { const sec = Object.assign({}, state.rep.sections); if (!can('notesRead')) sec.committeeNotes = 0; return sec; }
+  function repSections() {
+    const sec = Object.assign({}, state.rep.sections); if (!can('notesRead')) sec.committeeNotes = 0;
+    if (!sec.absence) M.ABSENCE_ONLY_SECTIONS.forEach(k => { sec[k] = 0; });   // أقسام الغياب لا تُعرض بلا قسم «الغياب»
+    return sec;
+  }
   function visibleTabs() { return TABS.filter(([k]) => k !== 'notes' || can('notesRead')); }
   function modelFor(meta, options) { return M.build(state.out, meta || {}, Object.assign({ committeeNotes: state.notesF }, options || {})); }
 
@@ -80,7 +84,10 @@
     </div>`;
   }
   function kpisHtml(out) {
-    return `<div class="st-kpis">${modelFor().kpis.map(k => `<div class="st-kpi${k.hero ? ' hero' : ''}${k.flag ? ' flag' : ''}"><span class="l">${esc(k.label)}</span><strong>${esc(k.value)}</strong><span class="s">${esc(k.sub)}</span></div>`).join('')}</div>`;
+    return `<div class="st-kpis">${modelFor().kpis.map(k => {
+      const inner = `<span class="l">${esc(k.label)}</span><strong>${esc(k.value)}</strong><span class="s">${esc(k.sub)}</span>`;
+      return k.tab && visibleTabs().some(([id]) => id === k.tab) ? `<button type="button" class="st-kpi link${state.tab === k.tab ? ' on' : ''}" data-tab="${esc(k.tab)}">${inner}</button>` : `<div class="st-kpi${k.hero ? ' hero' : ''}${k.flag ? ' flag' : ''}">${inner}</div>`;
+    }).join('')}</div>`;
   }
   function tableBlock(t) {
     if (!t.rows.length) return `<div class="st-card"><h3>${esc(t.title)}</h3><p class="st-empty">لا توجد بيانات ضمن عوامل التصفية الحالية.</p></div>`;
@@ -88,7 +95,7 @@
     const shown = Object.assign({}, t, { rows: t.rows.slice(0, limit) });
     if (t.rows.length > limit) shown.totals = null;
     const more = t.rows.length > limit ? `<div class="st-more"><span>يُعرض ${S.fmtInt(limit)} من ${S.fmtInt(t.rows.length)} صفًا</span><button type="button" class="st-btn ghost" data-act="more" data-id="${esc(t.id)}">عرض المزيد</button><span class="st-hint">الإجمالي والتصدير يشملان كل الصفوف.</span></div>` : '';
-    return `<div class="st-card"><div class="st-card-h"><h3>${esc(t.title)} <small>(${S.fmtInt(t.rows.length)})</small></h3>${can('exportXlsx') ? `<button type="button" class="st-btn ghost" data-act="csv" data-id="${esc(t.id)}">تنزيل CSV</button>` : ''}</div>${t.note ? `<p class="st-note">${esc(t.note)}</p>` : ''}<div class="st-scroll">${H.renderTable(shown)}</div>${more}</div>`;
+    return `<div class="st-card"><div class="st-card-h"><h3>${esc(t.title)} <small>(${S.fmtInt(t.rows.length)})</small></h3><span class="st-card-btns">${can('exportXlsx') ? `<button type="button" class="st-btn ghost" data-act="tx" data-id="${esc(t.id)}">تنزيل Excel</button>` : ''}${can('exportPdf') ? `<button type="button" class="st-btn ghost" data-act="tp" data-id="${esc(t.id)}">معاينة PDF</button>` : ''}${can('exportXlsx') ? `<button type="button" class="st-btn ghost" data-act="csv" data-id="${esc(t.id)}">تنزيل CSV</button>` : ''}</span></div>${t.note ? `<p class="st-note">${esc(t.note)}</p>` : ''}<div class="st-scroll">${H.renderTable(shown)}</div>${more}</div>`;
   }
   function chartsHtml(model, ids) {
     const cs = ids.map(id => model.charts.find(c => c.id === id)).filter(Boolean).map(c => `<div class="st-chart">${H.renderChart(c)}</div>`);
@@ -102,6 +109,9 @@
       case 'days': return chartsHtml(model, ['dayRate', 'periodRate']) + tableBlock(T('byDay')) + tableBlock(T('byDayPeriod')) + tableBlock(T('byPeriod'));
       case 'halls': return chartsHtml(model, ['hallRate']) + tableBlock(T('byHall'));
       case 'courses': return tableBlock(T('byCourse'));
+      case 'examsCompleted': return tableBlock(T('examsCompleted'));
+      case 'examsRunning': return tableBlock(T('examsRunning'));
+      case 'examsUpcoming': return tableBlock(T('examsUpcoming'));
       case 'absence': return tableBlock(T('absenceDetails')) + tableBlock(T('missing'));
       case 'support': return tableBlock(T('supportByType')) + tableBlock(T('supportCalls')) + tableBlock(T('early'));
       case 'notes': return tableBlock(T('committeeNotesByType')) + tableBlock(T('committeeNotes'));
@@ -122,7 +132,7 @@
       <h3 id="stBuilderT">منشئ التقارير</h3>
       <p class="st-note">يعتمد التقرير على عوامل التصفية أعلاه. اختر نوع التقرير ثم عدّل الأقسام إن لزم.</p>
       <div class="st-presets" role="radiogroup" aria-label="نوع التقرير">${presets.map(([k, p]) => `<label class="st-preset${r.preset === k ? ' on' : ''}"><input type="radio" name="stPreset" value="${k}" ${r.preset === k ? 'checked' : ''}><b>${esc(p.label)}</b><span>${esc(p.hint)}</span></label>`).join('')}</div>
-      <fieldset class="st-sections"><legend>أقسام التقرير</legend>${secKeys.map(k => `<label><input type="checkbox" data-sec="${k}" ${r.sections[k] ? 'checked' : ''}> ${esc(M.SECTION_LABELS[k])}</label>`).join('')}</fieldset>
+      <fieldset class="st-sections"><legend>أقسام التقرير</legend>${secKeys.map(k => `<label><input type="checkbox" data-sec="${k}" ${r.sections[k] ? 'checked' : ''}${M.ABSENCE_ONLY_SECTIONS.includes(k) && !r.sections.absence ? ' disabled' : ''}> ${esc(M.SECTION_LABELS[k])}</label>`).join('')}</fieldset>
       <div class="st-row"><label>عنوان التقرير<input type="text" data-r="title" maxlength="120" value="${esc(titleShown(r.title))}"></label>
         <label>اتجاه الصفحة<select data-r="orientation">${opt('portrait', 'طولي', r.orientation === 'portrait')}${opt('landscape', 'عرضي', r.orientation === 'landscape')}</select></label></div>
       <div class="st-actions">${can('exportPdf') ? '<button type="button" class="st-btn primary" data-act="pdf">معاينة التقرير (PDF)</button>' : ''}${can('exportXlsx') ? '<button type="button" class="st-btn" data-act="xlsx">تنزيل Excel</button>' : ''}</div>
@@ -166,10 +176,19 @@
   }
   function buildModel() {
     const r = state.rep;
-    return modelFor(buildMeta(state.out), { sections: repSections(), orientation: r.orientation, title: (r.title || '').trim() || M.PRESETS[r.preset].label });
+    const sec = repSections();
+    return modelFor(buildMeta(state.out), { sections: sec, absence: !!sec.absence, orientation: r.orientation, title: (r.title || '').trim() || M.PRESETS[r.preset].label });
+  }
+  /** تقرير لجدول واحد (عند فتح تبويب البند): كما يظهر على الشاشة، بملف Excel أو PDF لهذا الجدول وحده. */
+  function buildTableModel(id) {
+    const probe = modelFor({}, { sections: {}, orientation: 'portrait' });
+    const t = probe.tables.find(x => x.id === id); if (!t || !t.rows.length) return null;
+    const withAbsence = ['byDay', 'byDayPeriod', 'byPeriod', 'byHall', 'byCourse', 'absenceDetails', 'missing'].includes(id);   // جداول الغياب كما تظهر على الشاشة؛ غيرها بلا أي ذكر للغياب
+    const m = modelFor(buildMeta(state.out), { sections: { [t.section]: 1 }, absence: withAbsence, orientation: t.columns.length > 7 ? 'landscape' : 'portrait', title: t.title });
+    m.tables = m.tables.filter(x => x.id === id); m.fileTag = id;
+    return m;
   }
   function status(msg, isErr) { const el = host && host.querySelector('.st-status'); if (el) { el.textContent = msg || ''; el.classList.toggle('err', !!isErr); } }
-  function anySection(sections) { return Object.keys(sections).some(k => sections[k]); }
 
   function download(blob, name) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.rel = 'noopener';
@@ -181,18 +200,18 @@
     try { const r = await fetch('assets/logo.png', { cache: 'force-cache' }); if (r.ok) state.logoBuf = await r.arrayBuffer(); } catch (e) { /* الشعار اختياري */ }
     return state.logoBuf;
   }
-  function checkBeforeReport() {
+  function checkBeforeReport(single) {
     if (!state.out || !state.out.summary.examRows) { status('لا توجد بيانات ضمن عوامل التصفية الحالية.', true); return false; }
-    if (!anySection(repSections())) { status('اختر قسمًا واحدًا على الأقل في التقرير.', true); return false; }
+    if (!single && !Object.keys(repSections()).some(k => k !== 'absence' && repSections()[k])) { status('اختر قسمًا واحدًا على الأقل في التقرير.', true); return false; }
     return true;
   }
-  async function exportXlsx() {
-    if (!checkBeforeReport()) return;
+  async function exportXlsx(preModel) {
+    if (!checkBeforeReport(!!preModel)) return;
     status('جارٍ إنشاء ملف Excel…');
     try {
-      const model = buildModel();
+      const model = preModel || buildModel();
       const buf = await X.build(model, { logo: await getLogo() });
-      download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `UTAS-ExamReport-${model.meta.reportNo}.xlsx`);
+      download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `UTAS-${model.fileTag || 'ExamReport'}-${model.meta.reportNo}.xlsx`);
       status(`تم إنشاء الملف (${model.meta.reportNo}).`);
       app.log('تصدير تقرير Excel', `${model.title} — ${model.meta.reportNo}`);
     } catch (e) { console.error(e); status('تعذّر إنشاء ملف Excel: ' + (e && e.message || ''), true); }
@@ -246,7 +265,7 @@
         canvas.width = 1; canvas.height = 1;   // حرّر الذاكرة قبل الصفحة التالية
       }
       const pdf = PW.build(imgs, { widthPt: land ? PW.A4.h : PW.A4.w, heightPt: land ? PW.A4.w : PW.A4.h, title: `${model.title} — ${model.meta.reportNo}`, author: model.meta.generatedBy || '', subject: 'لجنة دعم ومراقبة الامتحانات' });
-      download(new Blob([pdf], { type: 'application/pdf' }), `UTAS-ExamReport-${model.meta.reportNo}.pdf`);
+      download(new Blob([pdf], { type: 'application/pdf' }), `UTAS-${model.fileTag || 'ExamReport'}-${model.meta.reportNo}.pdf`);
       ovLabel(ov, `تم إنشاء الملف (${S.fmtInt(pages.length)} صفحة)`);
       app.log('تنزيل تقرير PDF', `${model.title} — ${model.meta.reportNo}`);
     } catch (e) {
@@ -256,10 +275,10 @@
     }
   }
 
-  function openPreview() {
-    if (!checkBeforeReport()) return;
+  function openPreview(preModel) {
+    if (!checkBeforeReport(!!preModel)) return;
     status('');
-    const model = buildModel();
+    const model = preModel || buildModel();
     const html = H.render(model, { base: new URL('.', document.baseURI).href });
     closeOverlay();
     const ov = document.createElement('div'); ov.className = 'st-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'معاينة التقرير');
@@ -272,7 +291,7 @@
     ov.addEventListener('click', ev => {
       const b = ev.target.closest('[data-ov]'); if (!b || b.disabled) return;
       if (b.dataset.ov === 'close') closeOverlay();
-      else if (b.dataset.ov === 'xlsx') exportXlsx();
+      else if (b.dataset.ov === 'xlsx') exportXlsx(model.fileTag ? model : null);
       else if (b.dataset.ov === 'pdf') downloadPdf(ov, fr, model);
       else if (b.dataset.ov === 'print') {
         try {
@@ -300,6 +319,8 @@
       const tab = modelFor().tables.find(x => x.id === t.dataset.id);
       if (tab) { download(new Blob([X.toCSV(tab)], { type: 'text/csv;charset=utf-8' }), `UTAS-${tab.id}-${S.localDateStr(Date.now())}.csv`); app.log('تصدير CSV', tab.title); }
     }
+    else if (act === 'tx' && can('exportXlsx')) { const m = buildTableModel(t.dataset.id); if (m) exportXlsx(m); }
+    else if (act === 'tp' && can('exportPdf')) { const m = buildTableModel(t.dataset.id); if (m) openPreview(m); }
     else if (act === 'pdf' && can('exportPdf')) openPreview();
     else if (act === 'xlsx' && can('exportXlsx')) exportXlsx();
   }
@@ -310,7 +331,18 @@
       const p = M.PRESETS[el.value]; if (!p) return;
       state.rep = { preset: el.value, sections: Object.assign({}, p.sections), orientation: p.orientation, title: p.label }; render(); return;
     }
-    if (el.dataset.sec) { state.rep.sections[el.dataset.sec] = el.checked ? 1 : 0; return; }
+    if (el.dataset.sec) {
+      state.rep.sections[el.dataset.sec] = el.checked ? 1 : 0;
+      if (el.dataset.sec === 'absence') {
+        const stash = state.rep.absenceStash = state.rep.absenceStash || {};
+        M.ABSENCE_ONLY_SECTIONS.forEach(k => {
+          if (!el.checked) { stash[k] = state.rep.sections[k] ? 1 : 0; state.rep.sections[k] = 0; }   // نتذكّر اختياره ليعود عند إعادة تفعيل «الغياب»
+          else state.rep.sections[k] = stash[k] == null ? 1 : stash[k];
+          const cb = host.querySelector(`[data-sec="${k}"]`); if (cb) { cb.disabled = !el.checked; cb.checked = !!state.rep.sections[k]; }
+        });
+      }
+      return;
+    }
     if (el.dataset.r) { state.rep[el.dataset.r] = el.value; return; }
     if (el.dataset.t === 'threshold') {
       const v = Number(el.value); if (v > 0 && v <= 100) { state.threshold = v; try { localStorage.setItem(THR_KEY, String(v)); } catch (e) { /* ignore */ } recompute(); render(); } return;

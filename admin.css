@@ -250,3 +250,6 @@
 
 /* صف «إدارة النظام والحسابات والإعدادات»: صف عادي قابل للتعديل (مدير النظام وحده يرى الجدول)، يُفصل بخط أوضح */
 #adminPage .perm-table .perm-row-manage th, #adminPage .perm-table .perm-row-manage td { border-top: 2px solid var(--a-line); }
+
+/* زر «تغيير رمز الدخول» في آخر الشريط الجانبي (يراه كل صاحب حساب بريد/رمز) */
+#adminPage .settings-nav-btn.side-action { border-style: dashed; margin-top: 8px; }

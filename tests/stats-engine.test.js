@@ -233,3 +233,92 @@ test('التقرير لا يحوي عبارة «صدر هذا التقرير آ�
   const noSig = H.render(M.build(o, Object.assign({}, meta, { signers: [] }), { sections: M.PRESETS.executive.sections, title: 'ت' }));
   assert.ok(!/اعتمده/.test(noSig), 'بلا موقّعين لا تُرسم كتلة التوقيع');
 });
+
+// ---------------------------------------------------------------- حالة الاختبارات (مكتمل/جارٍ/متبقٍ)
+test('الاختبار = مقرر في موعد واحد؛ العدّ حسب الحالة بالنسبة إلى الوقت الحالي', () => {
+  // الآن 13/12 12:00: فترة 9–11 انتهت، 13–15 و14/12 لم تبدأ، ولا شيء جارٍ
+  const s = out.summary;
+  assert.equal(s.examsTotal, 4);                       // MATH101 (شعبتان وقاعتان في موعد واحد) + ENG101 + PHY101 + CHEM101
+  assert.deepEqual(s.examsCompleted, { count: 2, sections: 3, students: 120 });
+  assert.deepEqual(s.examsRunning, { count: 0, sections: 0, students: 0 });
+  assert.deepEqual(s.examsUpcoming, { count: 2, sections: 2, students: 80 });
+  const math = out.examsCompleted.find(e => e.courseCode === 'MATH101');
+  assert.equal(math.sections, 2); assert.deepEqual(math.hallsList, ['A1', 'B2']); assert.equal(math.students, 90);
+  assert.equal(out.exams.length, s.examsTotal);
+  assert.equal(out.examsCompleted.length + out.examsRunning.length + out.examsUpcoming.length, out.exams.length, 'كل اختبار في حالة واحدة فقط');
+});
+test('اختبار يجري الآن يظهر في «الجارية» ويتحوّل إلى «مكتمل» بعد نهاية فترته', () => {
+  const at = (h, m) => new Date(2026, 11, 13, h, m, 0);
+  const calc = now => S.compute(S.applyFilters(S.buildDataset({ exams, reports: [], requests: [], attendanceMinutes: 30, now }), {}));
+  const mid = calc(at(10, 0)).summary;
+  assert.equal(mid.examsRunning.count, 2); assert.equal(mid.examsCompleted.count, 0); assert.equal(mid.examsUpcoming.count, 2);
+  const after = calc(at(11, 1)).summary;
+  assert.equal(after.examsRunning.count, 0); assert.equal(after.examsCompleted.count, 2);
+  const end = calc(at(20, 0)).summary;
+  assert.equal(end.examsUpcoming.count, 1); assert.equal(end.examsCompleted.count, 3);
+});
+test('عوامل التصفية تنعكس على أعداد الاختبارات', () => {
+  const o2 = S.compute(S.applyFilters(ds, { scope: 'day', day: '2026-12-14' }));
+  assert.equal(o2.summary.examsTotal, 1); assert.equal(o2.summary.examsUpcoming.count, 1); assert.equal(o2.exams[0].courseCode, 'CHEM101');
+});
+
+// ---------------------------------------------------------------- قسم «الغياب» في التقارير
+const ABS = /غياب|الغياب/;
+function reportParts(absence, sections) {
+  global.UTASStats = S; const M = require('../report-model.js'); const H = require('../report-html.js');
+  const meta = { term: 'ف', generatedAt: 'x', generatedBy: 'د. اسم', signers: [], scopeText: 'ن', lastUpdate: 'x', attendanceMinutes: 30, reportNo: 'R-1', fingerprint: 'F' };
+  const model = M.build(out, meta, { sections: sections || M.PRESETS.full.sections, absence, title: 'ت' });
+  return { M, model, html: H.render(model).replace(/<style[\s\S]*?<\/style>/g, '') };
+}
+test('بلا قسم «الغياب»: لا مؤشرات ولا رسوم ولا جمل ولا أعمدة ولا جداول ولا تعريفات ولا ملاحظات عن الغياب', () => {
+  const { model, html } = reportParts(false);
+  assert.ok(!model.kpis.some(k => ['absent', 'rate', 'coverage'].includes(k.id)), 'لا بطاقات غياب');
+  assert.equal(model.charts.length, 0);
+  assert.ok(!model.summaryText.some(t => ABS.test(t)));
+  assert.ok(!model.tables.some(t => ['absenceDetails', 'missing'].includes(t.id)));
+  assert.ok(!model.tables.some(t => t.columns.some(c => ABS.test(c.label) || c.key === 'absent' || c.ratio)), 'لا عمود غياب في أي جدول');
+  assert.ok(!model.definitions.some(d => ABS.test(d[0] + d[1])));
+  assert.ok(!model.notes.some(n => n.kind === 'absence'));
+  assert.ok(!ABS.test(html), 'نص التقرير الكامل (PDF) خالٍ من كلمة الغياب: ' + (html.match(/.{0,30}(غياب|الغياب).{0,30}/) || [''])[0]);
+  assert.equal(model.sectionsOn.absence, false); assert.ok(!model.sectionsOn.absenceDetails && !model.sectionsOn.missing);
+  assert.ok(model.kpis.some(k => k.id === 'examsCompleted') && model.kpis.some(k => k.id === 'students'));
+});
+test('مع قسم «الغياب»: تظهر كل بنود الغياب كما كانت', () => {
+  const { model, html } = reportParts(true);
+  assert.ok(['absent', 'rate', 'coverage'].every(id => model.kpis.some(k => k.id === id)));
+  assert.ok(model.charts.length >= 3 && model.tables.some(t => t.id === 'absenceDetails') && model.tables.find(t => t.id === 'byCourse').columns.some(c => c.key === 'absent'));
+  assert.ok(ABS.test(html));
+});
+test('«الغياب» هو الافتراضي عند عدم تحديد الخيار (الشاشة تعرض الغياب دائمًا)', () => {
+  global.UTASStats = S; const M = require('../report-model.js');
+  const m = M.build(out, {}, { sections: {}, title: 'ت' });
+  assert.ok(m.absenceOn && m.kpis.some(k => k.id === 'rate'));
+});
+test('الأنماط الجاهزة: الغياب مفعّل في التنفيذي والغياب والشامل فقط', () => {
+  const M = require('../report-model.js');
+  const on = Object.keys(M.PRESETS).filter(k => M.PRESETS[k].sections.absence);
+  assert.deepEqual(on.sort(), ['absence', 'executive', 'full']);
+  ['schedule', 'support', 'committee', 'examStatus'].forEach(k => assert.ok(!M.PRESETS[k].sections.absenceDetails && !M.PRESETS[k].sections.missing, k));
+  assert.ok(M.ABSENCE_ONLY_SECTIONS.every(k => M.SECTION_LABELS[k]) && M.SECTION_LABELS.absence);
+});
+test('Excel: بلا «الغياب» لا يذكره أي ورقة ولا خلية، ومعه تظهر أوراقه', async () => {
+  global.UTASStats = S; const X = require('../report-xlsx.js'); const ExcelJS = require('exceljs');
+  const scan = async absence => {
+    const { model } = reportParts(absence);
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await X.build(model, { ExcelJS }));
+    const hits = []; wb.worksheets.forEach(w => { if (ABS.test(w.name)) hits.push('sheet ' + w.name); w.eachRow(r => r.eachCell(c => { const v = c.value && typeof c.value === 'object' && 'result' in c.value ? c.value.result : c.value; if (typeof v === 'string' && ABS.test(v)) hits.push(v); })); });
+    return { hits, names: wb.worksheets.map(w => w.name) };
+  };
+  const off = await scan(false), on = await scan(true);
+  assert.deepEqual(off.hits, []); assert.ok(off.names.includes('الاختبارات المكتملة') && off.names.includes('الاختبارات المتبقية'));
+  assert.ok(on.hits.length > 0 && on.names.includes('تفاصيل الغياب'));
+});
+test('جدول واحد: يُصدَّر وحده (للتبويب) بلا بقية الأقسام', async () => {
+  global.UTASStats = S; const M = require('../report-model.js'); const H = require('../report-html.js'); const X = require('../report-xlsx.js'); const ExcelJS = require('exceljs');
+  const m = M.build(out, { signers: [] }, { sections: { examsUpcoming: 1 }, absence: false, title: 'الاختبارات المتبقية' });
+  m.tables = m.tables.filter(t => t.id === 'examsUpcoming');
+  const html = H.render(m); assert.ok(/PHY101/.test(html) && /CHEM101/.test(html) && !/MATH101/.test(html) && !/ENG101/.test(html));
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await X.build(m, { ExcelJS }));
+  assert.deepEqual(wb.worksheets.map(w => w.name), ['الملخص', 'الاختبارات المتبقية']);
+  const csv = X.toCSV(m.tables[0]); assert.ok(csv.charCodeAt(0) === 0xFEFF && /PHY101/.test(csv) && !/MATH101/.test(csv));
+});

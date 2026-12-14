@@ -272,7 +272,7 @@ table.defs-t tr{break-inside:avoid}
         <div><dt>أُعدّ بواسطة</dt><dd>${nameHtml(m.generatedBy)}</dd></div>
         <div style="grid-column:1/-1"><dt>نطاق التقرير</dt><dd>${rich(m.scopeText || '')}</dd></div>
         <div><dt>آخر تحديث لجدول الامتحانات</dt><dd>${esc(m.lastUpdate || '—')}</dd></div>
-        <div><dt>مهلة تسجيل الغياب بعد بداية الاختبار</dt><dd>${esc(m.attendanceMinutes || '')} دقيقة</dd></div>
+        ${model.absenceOn === false ? '' : `<div><dt>مهلة تسجيل الغياب بعد بداية الاختبار</dt><dd>${esc(m.attendanceMinutes || '')} دقيقة</dd></div>`}
         <div><dt>بصمة البيانات</dt><dd>${ltr(m.fingerprint || '—')}</dd></div>
       </dl></section>`);
 
@@ -285,7 +285,7 @@ table.defs-t tr{break-inside:avoid}
       if (cs.length) blocks.push(`<section class="blk" data-split=".charts" data-min="2" data-title="الرسوم البيانية"><h2 data-head>الرسوم البيانية</h2><div class="charts">${cs.join('')}</div></section>`);
     }
 
-    ['byDay', 'byDayPeriod', 'byPeriod', 'byHall', 'byCourse', 'schedule', 'absenceDetails', 'missing', 'support', 'early', 'committeeNotes'].forEach(key => {
+    ['byDay', 'byDayPeriod', 'byPeriod', 'byHall', 'byCourse', 'examsCompleted', 'examsRunning', 'examsUpcoming', 'schedule', 'absenceDetails', 'missing', 'support', 'early', 'committeeNotes'].forEach(key => {
       if (!on[key]) return;
       const tabs = M.tablesFor(model, key);
       if (!tabs.length) {

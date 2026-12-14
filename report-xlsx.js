@@ -22,9 +22,9 @@
 
   const C = { blue: 'FF3959A8', indigo: 'FF29338E', orange: 'FFE66925', tint: 'FFEEF2FB', flag: 'FFFFF2E8', line: 'FFD9DFEA', muted: 'FF5B6472', ink: 'FF1B2433', white: 'FFFFFFFF' };
   const FONT = 'Arial';
-  const SHEET_NAMES = { byDay: 'حسب اليوم', byDayPeriod: 'اليوم والفترة', byPeriod: 'حسب الفترة', byHall: 'القاعات', byCourse: 'المقررات', schedule: 'الجدول',
+  const SHEET_NAMES = { byDay: 'حسب اليوم', byDayPeriod: 'اليوم والفترة', byPeriod: 'حسب الفترة', byHall: 'القاعات', byCourse: 'المقررات', examsCompleted: 'الاختبارات المكتملة', examsRunning: 'الاختبارات الجارية', examsUpcoming: 'الاختبارات المتبقية', schedule: 'الجدول',
     absenceDetails: 'تفاصيل الغياب', missing: 'لجان بلا تقرير', supportByType: 'الدعم - حسب النوع', supportCalls: 'الدعم - السجل', early: 'إنهاء مبكر', committeeNotesByType: 'الملاحظات - حسب النوع', committeeNotes: 'ملاحظات اللجنة' };
-  const ORDER = [['byDay', 'byDay'], ['byDayPeriod', 'byDayPeriod'], ['byPeriod', 'byPeriod'], ['byHall', 'byHall'], ['byCourse', 'byCourse'], ['schedule', 'schedule'],
+  const ORDER = [['byDay', 'byDay'], ['byDayPeriod', 'byDayPeriod'], ['byPeriod', 'byPeriod'], ['byHall', 'byHall'], ['byCourse', 'byCourse'], ['examsCompleted', 'examsCompleted'], ['examsRunning', 'examsRunning'], ['examsUpcoming', 'examsUpcoming'], ['schedule', 'schedule'],
     ['absenceDetails', 'absenceDetails'], ['missing', 'missing'], ['support', 'supportByType'], ['support', 'supportCalls'], ['early', 'early'],
     ['committeeNotes', 'committeeNotesByType'], ['committeeNotes', 'committeeNotes']];
 
@@ -102,7 +102,7 @@
     };
     sectionBar(T('بيانات التقرير'));
     const meta = [[T('رقم التقرير'), m.reportNo], [T('تاريخ ووقت الإصدار'), m.generatedAt], [T('أُعدّ بواسطة'), m.generatedBy], [T('نطاق التقرير'), m.scopeText], [T('آخر تحديث لجدول الامتحانات'), m.lastUpdate],
-      [T('مهلة تسجيل الغياب (دقيقة)'), m.attendanceMinutes], [T('بصمة البيانات'), m.fingerprint]];
+      model.absenceOn === false ? null : [T('مهلة تسجيل الغياب (دقيقة)'), m.attendanceMinutes], [T('بصمة البيانات'), m.fingerprint]].filter(Boolean);
     meta.forEach(([k, v]) => {
       ws.mergeCells(r, 1, r, 2);
       const a = ws.getCell(r, 1); a.value = k; a.font = { name: FONT, size: 10, bold: true, color: { argb: C.indigo } }; a.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.tint } };

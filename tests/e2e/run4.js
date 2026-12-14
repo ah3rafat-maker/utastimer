@@ -14,6 +14,7 @@ const OUT = path.join(L.ROOT, '_preview', 'e2e'); fs.mkdirSync(OUT, { recursive:
 const OWNER = 'ah.3rafat@gmail.com', OWNER_NAME = 'د. أحمد عرفات حسن';
 const vis = (page, sel) => page.$eval(sel, e => e.offsetParent !== null).catch(() => false);
 const NAV = ['exam-file', 'timer-alerts', 'attendance', 'hall-management', 'statistics', 'committee-notes', 'archive-log', 'platform'];
+const modalOpen = page => page.$eval('#confirmModal', m => !m.classList.contains('hidden')).catch(() => false);
 const visibleNav = page => page.$$eval('[data-settings-section-target]', b => b.filter(x => x.offsetParent !== null).map(x => x.dataset.settingsSectionTarget));
 const activeSection = page => page.$eval('.settings-section.active', e => e.dataset.settingsSection).catch(() => '');
 
@@ -331,6 +332,17 @@ const settle = ms => L.sleep(ms || 500);
   await settle(500);
   ok('بلا استجابة ينتهي العدّاد ويُسجَّل الخروج ويظهر نموذج الدخول', (await vis(idle, '#staffEmailInput')) && !(await vis(idle, '#settingsPanel')) && !(await vis(idle, '.st-overlay')));
   await idle.__ctx.close();
+  // حركة وهمية: mousemove بإحداثيات ثابتة (يطلقها المتصفح عند تغيّر محتوى تحت مؤشر ساكن) لا تمنع الخمول، وحركة فعلية تمنعه
+  const idle2 = await loginOk(browser, 'chair@utas.test', P.chair, { idleScale: true });
+  await idle2.waitForSelector('#statsRoot .st-kpis', { visible: true, timeout: 15000 });
+  await idle2.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { screenX: 300, screenY: 300, bubbles: true })));   // أول موضع
+  for (let i = 0; i < 24 && !(await modalOpen(idle2)); i++) { await idle2.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { screenX: 300, screenY: 300, bubbles: true }))); await L.sleep(500); }
+  ok('mousemove وهمي بموضع ثابت لا يمنع ظهور تحذير الخمول', await modalOpen(idle2));
+  await idle2.click('#confirmYesBtn'); await settle(400);
+  let moved = 0;
+  for (let i = 0; i < 16; i++) { await idle2.evaluate(n => document.dispatchEvent(new MouseEvent('mousemove', { screenX: 300 + n * 7, screenY: 200 + n, bubbles: true })), i + 1); await L.sleep(600); moved++; }
+  ok('حركة المؤشر الفعلية (موضع متغيّر) تُبقي الجلسة بلا تحذير طوال ~10 ثوانٍ (> مهلة الخمول 6ث)', moved === 16 && !(await modalOpen(idle2)));
+  await idle2.__ctx.close();
   await o.__ctx.close();
 
   // ============================================================ 8) مصفوفة صلاحيات الأدوار
@@ -345,7 +357,7 @@ const settle = ms => L.sleep(ms || 500);
   ok('الافتراضي: الرئيس يرى الإحصائيات ويصدّر، والعضو بلا إحصائيات', (await cb(po, 'chair_stats')).c && (await cb(po, 'chair_exportPdf')).c && !(await cb(po, 'member_stats')).c);
   ok('الافتراضي: العضو يكتب الملاحظات، والعميد لا يكتبها', (await cb(po, 'member_notesWrite')).c && !(await cb(po, 'dean_notesWrite')).c);
   ok('لا توجد أي خانة مقفلة في المصفوفة (كل الخانات قابلة للتغيير)', (await po.$$eval('[data-perm-cb]', a => a.filter(e => e.disabled).length)) === 0);
-  ok('صف «إدارة النظام والحسابات والإعدادات» صف حقيقي: أربع خانات (نائب/رئيس/عميد/عضو) قابلة للتغيير', (await po.$$eval('#permMatrix .perm-row-manage input[data-perm-cb]', a => a.map(e => e.dataset.permCb + ':' + e.disabled).join(','))) === 'deputy_manage:false,chair_manage:false,dean_manage:false,member_manage:false');
+  ok('صف «إدارة النظام والحسابات والإعدادات» صف حقيقي: خمس خانات (نائب/رئيس/عميد/مساعد العميد/عضو) قابلة للتغيير', (await po.$$eval('#permMatrix .perm-row-manage input[data-perm-cb]', a => a.map(e => e.dataset.permCb + ':' + e.disabled).join(','))) === 'deputy_manage:false,chair_manage:false,dean_manage:false,asstdean_manage:false,member_manage:false');
   ok('الافتراضي: الإدارة لنائب الرئيس وحده', (await cb(po, 'deputy_manage')).c && !(await cb(po, 'chair_manage')).c && !(await cb(po, 'dean_manage')).c && !(await cb(po, 'member_manage')).c);
   ok('لا توجد خلايا «—» ثابتة في المصفوفة (كل الصفوف قابلة للتعديل)', (await po.$$eval('#permMatrix .perm-fixed.off', a => a.length)) === 0);
   ok('عمود مدير النظام في صف الإدارة ✓ ثابت بلا خانة', (await po.$$eval('#permMatrix .perm-row-manage .fixed-col input', a => a.length)) === 0 && (await po.$$eval('#permMatrix .perm-row-manage .fixed-col .perm-fixed', a => a.length)) === 1);
@@ -372,7 +384,7 @@ const settle = ms => L.sleep(ms || 500);
   ok('مفاتيح المستند ضمن قائمة القواعد وتحوي كل المفاتيح العشرين', subset(pk2, RK.permissions.only) && hasAll(pk2, RK.permissions.all) && RK.permissions.all.length === 20, pk2.join(','));
   ok('كل القيم منطقية، والبريد/الوقت مسجَّلان', RK.permissions.all.every(k => typeof pd[k] === 'boolean') && typeof pd.updatedAtMs === 'number' && pd.updatedBy === OWNER);
   ok('القيم المحفوظة تطابق ما ضُبط', pd.member_stats === true && pd.member_exportPdf === true && pd.chair_exportPdf === false && pd.chair_exportXlsx === true && pd.dean_notesRead === false && pd.dean_stats === true);
-  ok('المستند المحفوظ يحوي مفاتيح الإدارة الأربعة منطقية ومسموحة في القواعد', ['deputy', 'chair', 'dean', 'member'].every(r => typeof pd[r + '_manage'] === 'boolean') && pk2.length === 20 + 4 + 2 && subset(pk2, RK.permissions.only), pk2.join(','));
+  ok('المستند المحفوظ يحوي مفاتيح الإدارة لكل الأدوار منطقية ومسموحة في القواعد، مع الخريطة custom', ['deputy', 'chair', 'dean', 'asstdean', 'member'].every(r => typeof pd[r + '_manage'] === 'boolean') && typeof pd.custom === 'object' && pk2.length === 20 + 4 + 6 + 1 + 2 && subset(pk2, RK.permissions.only), pk2.join(','));
   ok('قيم الإدارة المحفوظة: النائب نعم، العضو نعم (بعد منحه)، الرئيس والعميد لا', pd.deputy_manage === true && pd.member_manage === true && pd.chair_manage === false && pd.dean_manage === false);
   ok('رسالة تأكيد الحفظ + تسجيل في السجل', /تم حفظ الصلاحيات/.test(await po.$eval('#permsStatus', e => e.textContent)) && (await L.writes(po)).some(x => x[1].startsWith('operationLogs/') && /صلاحيات/.test(JSON.stringify(x[2]))));
   const saved = await L.dbGet(po, 'settings/permissions');

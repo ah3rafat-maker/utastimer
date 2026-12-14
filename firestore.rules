@@ -11,6 +11,7 @@ rules_version = '2';
 //   - رئيس اللجنة (chair)   : الاطلاع على الإحصائيات والتقارير فقط (افتراضيًا).
 //   - عميد الكلية (dean)    : الاطلاع على الإحصائيات والتقارير فقط (افتراضيًا).
 //   - عضو اللجنة (member)   : كتابة ملاحظات اللجنة وقراءتها فقط (افتراضيًا).
+//   - مساعد العميد (asstdean) ودور «أخرى» بمسمّى وظيفي (other): افتراضيًا قراءة ملاحظات اللجنة فقط، ويحدد مدير النظام صلاحياتهما.
 //   ويضبط مدير النظام وحده صلاحيات هذه الأدوار من الواجهة (settings/permissions): الإحصائيات، وقراءة الملاحظات وكتابتها،
 //   و«إدارة النظام والحسابات والإعدادات» (manage؛ افتراضيًا لنائب الرئيس فقط، ولا تشمل حساب المدير نفسه).
 //   حسابات الأدوار غير المدير: Firebase Authentication (بريد + رمز) يُنشئها ويعدّلها الخادم
@@ -40,13 +41,14 @@ service cloud.firestore {
       return /databases/$(database)/documents/staff/$(request.auth.token.email.lower());
     }
 
-    // حساب عضو (بريد + رمز): بريده موثّق، وله مستند دور غير معطّل، وجلسته أحدث من آخر تغيير لرمزه/دوره
+    // حساب عضو (بريد + رمز): بريده موثّق، وله مستند دور غير معطّل وغير ملزَم بتغيير رمزه المؤقت، وجلسته أحدث من آخر تغيير لرمزه/دوره
     function isPasswordStaff() {
       return signedIn()
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.email_verified == true
         && exists(staffPath())
         && get(staffPath()).data.disabled == false
+        && get(staffPath()).data.get('mustChangePassword', false) != true   // رمز مؤقت: لا صلاحية لأي بيانات حتى يغيّره صاحبه (دالة الخادم changePassword)
         && (!('auth_time' in request.auth.token)
             || request.auth.token.auth_time >= get(staffPath()).data.get('tokensValidAfter', 0));
     }
@@ -69,12 +71,17 @@ service cloud.firestore {
         || (key == 'manage' && role == 'deputy');
     }
 
-    // صلاحية حساب عضو (بريد + رمز) بحسب دوره
+    // صلاحية حساب عضو (بريد + رمز) بحسب دوره. دور «أخرى» له مسمّى وظيفي (titleKey في مستند الحساب يكتبه الخادم)
+    // وصلاحياته في settings/permissions داخل الخريطة custom[titleKey]؛ ما لم تُضبط يُعمل بالافتراضي (عرض الملاحظات فقط).
     function hasPerm(key) {
       return isPasswordStaff()
-        && (exists(permsPath())
-              ? get(permsPath()).data.get(staffRole() + '_' + key, permDefault(staffRole(), key)) == true
-              : permDefault(staffRole(), key));
+        && (staffRole() == 'other'
+              ? (exists(permsPath())
+                    ? get(permsPath()).data.get('custom', {}).get(get(staffPath()).data.get('titleKey', ''), {}).get(key, permDefault('other', key)) == true
+                    : permDefault('other', key))
+              : (exists(permsPath())
+                    ? get(permsPath()).data.get(staffRole() + '_' + key, permDefault(staffRole(), key)) == true
+                    : permDefault(staffRole(), key)));
     }
 
     // الاطلاع على الإحصائيات والتقارير (قراءة الغياب والاستدعاءات)
@@ -130,13 +137,23 @@ service cloud.firestore {
     }
 
     // صلاحيات الأدوار: يقرؤها المدير والأعضاء (لتطبيقها في الواجهة)، ويكتبها مدير النظام (Google) فقط.
-    // يجب أن تحوي المفاتيح العشرين الأساسية بقيم منطقية فقط، ومفاتيح *_manage الأربعة اختيارية (توافقًا مع مستند محفوظ سابقًا).
+    // يجب أن تحوي المفاتيح العشرين الأساسية بقيم منطقية فقط؛ ومفاتيح *_manage ومفاتيح «مساعد العميد» (asstdean_*) والخريطة custom (دور «أخرى» بمسمّياته) اختيارية
+    // توافقًا مع مستند محفوظ سابقًا. الكتابة لمدير النظام (Google) وحده.
     function validPerms(d) {
-      return d.keys().hasOnly(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite', 'deputy_manage', 'chair_manage', 'dean_manage', 'member_manage', 'updatedAtMs', 'updatedBy'])
+      return d.keys().hasOnly(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite', 'deputy_manage', 'chair_manage', 'dean_manage', 'member_manage', 'asstdean_stats', 'asstdean_exportPdf', 'asstdean_exportXlsx', 'asstdean_notesRead', 'asstdean_notesWrite', 'asstdean_manage', 'custom', 'updatedAtMs', 'updatedBy'])
         && d.keys().hasAll(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite'])
         && d.deputy_stats is bool && d.deputy_exportPdf is bool && d.deputy_exportXlsx is bool && d.deputy_notesRead is bool && d.deputy_notesWrite is bool && d.chair_stats is bool && d.chair_exportPdf is bool && d.chair_exportXlsx is bool && d.chair_notesRead is bool && d.chair_notesWrite is bool && d.dean_stats is bool && d.dean_exportPdf is bool && d.dean_exportXlsx is bool && d.dean_notesRead is bool && d.dean_notesWrite is bool && d.member_stats is bool && d.member_exportPdf is bool && d.member_exportXlsx is bool && d.member_notesRead is bool && d.member_notesWrite is bool
-        && (!('deputy_manage' in d) || d.deputy_manage is bool) && (!('chair_manage' in d) || d.chair_manage is bool)
-        && (!('dean_manage' in d) || d.dean_manage is bool) && (!('member_manage' in d) || d.member_manage is bool)
+        && (!('deputy_manage' in d) || d.deputy_manage is bool)
+        && (!('chair_manage' in d) || d.chair_manage is bool)
+        && (!('dean_manage' in d) || d.dean_manage is bool)
+        && (!('member_manage' in d) || d.member_manage is bool)
+        && (!('asstdean_stats' in d) || d.asstdean_stats is bool)
+        && (!('asstdean_exportPdf' in d) || d.asstdean_exportPdf is bool)
+        && (!('asstdean_exportXlsx' in d) || d.asstdean_exportXlsx is bool)
+        && (!('asstdean_notesRead' in d) || d.asstdean_notesRead is bool)
+        && (!('asstdean_notesWrite' in d) || d.asstdean_notesWrite is bool)
+        && (!('asstdean_manage' in d) || d.asstdean_manage is bool)
+        && (!('custom' in d) || (d.custom is map && d.custom.size() <= 40))
         && (!('updatedAtMs' in d) || d.updatedAtMs is number)
         && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 254));
     }
