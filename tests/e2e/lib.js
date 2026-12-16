@@ -13,7 +13,7 @@ function startServer() {
     const f = path.join(ROOT, p);
     if (!f.startsWith(ROOT) || /node_modules|\/tests\//.test(f) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('nf'); }
     const hdr = { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' };
-    if (process.env.CSP === '1') JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8')).headers[0].headers.forEach(h => { if (!/^Strict-Transport/i.test(h.key)) hdr[h.key] = h.value.replace(/;?\s*upgrade-insecure-requests/, ''); });
+    if (process.env.CSP === '1') JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8')).headers[0].headers.forEach(h => { if (!/^Strict-Transport/i.test(h.key)) hdr[h.key] = h.value.replace(/;?\s*upgrade-insecure-requests/, '').replace("connect-src 'self'", "connect-src 'self' https://staff-api.example.test"); });
     res.writeHead(200, hdr); fs.createReadStream(f).pipe(res);
   }).listen(0);
   return { server, base: `http://127.0.0.1:${server.address().port}` };
@@ -37,9 +37,13 @@ async function newPage(browser, docs, nowMs, opts) {
     const u = req.url();
     if (/firebase-app-compat\.js/.test(u)) return req.respond({ status: 200, contentType: 'text/javascript', body: fake });
     if (/firebase-(firestore|auth)-compat\.js/.test(u)) return req.respond({ status: 200, contentType: 'text/javascript', body: '/* stub */' });
-    if (/\/api\/staff(\?|$)/.test(u) && req.method() === 'POST') return staffApi(page, req, nowMs);
+    if (/\/api\/staff(\?|$)/.test(u) && (req.method() === 'POST' || req.method() === 'OPTIONS')) return staffApi(page, req, nowMs);
     req.continue();
   });
+  if (opts.remoteApi) {   // الموقع على سيرفر آخر (الجامعة) والدالة على عنوان Vercel آخر
+    page.__allowedOrigins = opts.allowedOrigins || '';
+    await page.evaluateOnNewDocument(() => { Object.defineProperty(window, 'STAFF_API_BASE', { get: () => 'https://staff-api.example.test', set() {}, configurable: true }); window.UTAS_API_HOST_OVERRIDE = 'apps.univ.test'; });
+  }
   if (opts.idleScale) await page.evaluateOnNewDocument(() => { window.UTAS_IDLE_OVERRIDE = { idleMs: 6000, warnMs: 3000 }; });   // يقصّر مهلة الخمول للاختبار: 5د→6ث، 60ث→3ث
   if (opts.captureDownloads) await page.evaluateOnNewDocument(() => {   // يلتقط ملفات التنزيل (Blob) بدل حفظها
     window.__DL__ = []; const blobs = new Map(); const cu = URL.createObjectURL.bind(URL);
@@ -61,7 +65,14 @@ async function newPage(browser, docs, nowMs, opts) {
 }
 /** يشغّل دالة الخادم الحقيقية (lib/staff-core.js) على «Admin SDK» وهمي مبني على قاعدة بيانات الصفحة الوهمية */
 async function staffApi(page, req, nowMs) {
-  if (page.__staffMock) return req.respond(page.__staffMock);   // محاكاة أخطاء المنصة (404/500/JSON بكائن)
+  // يحاكي api/staff.js الحقيقية: سياسة الأصل وترويسات CORS ثم المعالجة
+  const origin = req.headers().origin, apiUrl = new URL(req.url());
+  const policy = staffCore.originPolicy(origin, apiUrl.host, page.__allowedOrigins || '');
+  page.__apiRequests = (page.__apiRequests || []).concat([{ method: req.method(), url: req.url(), origin: origin || null, allowed: policy.allowed, cross: policy.cross }]);
+  if (!policy.allowed) return req.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'مصدر غير مسموح.', code: 'origin' }) });
+  const cors = staffCore.corsHeaders(origin, policy);
+  if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors });
+  if (page.__staffMock) return req.respond(Object.assign({}, page.__staffMock, { headers: Object.assign({}, page.__staffMock.headers, cors) }));   // محاكاة أخطاء المنصة (404/500/JSON بكائن)
   const ev = (fn, ...a) => page.evaluate(fn, ...a);
   const decode = tok => { const m = /^fake\.([^.]+)\.sig$/.exec(tok || ''); if (!m) throw new Error('bad token'); return JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')); };
   let logSeq = 0;
@@ -81,7 +92,7 @@ async function staffApi(page, req, nowMs) {
   let body = {}; try { body = JSON.parse(req.postData() || '{}'); } catch (e) { /* ignore */ }
   page.__apiCalls = (page.__apiCalls || []).concat([{ body: JSON.parse(JSON.stringify(body)), auth: req.headers().authorization ? 'present' : 'missing' }]);
   const r = await staffCore.handle({ method: 'POST', headers: { authorization: req.headers().authorization || '' }, body }, deps);
-  return req.respond({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+  return req.respond({ status: r.status, contentType: 'application/json', headers: cors, body: JSON.stringify(r.body) });
 }
 const writes = page => page.evaluate(() => window.__WRITES__);
 const dbGet = (page, p) => page.evaluate(k => window.__DB__.get(k) || null, p);

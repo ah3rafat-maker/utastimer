@@ -280,3 +280,50 @@ test('changePassword: ممنوع للمالك (Google) والمعطَّل وغي
   const t3 = e.addTok('t3', 'ghost@utas.edu.om', 'password', { auth_time: 1799999999 });
   assert.equal((await e.call(t3, body)).status, 403, 'بلا مستند دور');
 });
+
+// ---------------------------------------------------------------- الاتصال من موقع آخر (CORS)
+const core = require('../lib/staff-core.js');
+test('originPolicy: نفس الموقع أو بلا Origin مسموح، وغيره فقط إن أُدرج حرفيًا في ALLOWED_ORIGINS', () => {
+  const host = 'utastimer.vercel.app', allow = 'https://apps.univ.edu.om, http://10.1.2.3:8080/';
+  assert.deepEqual(core.originPolicy(undefined, host, ''), { allowed: true, cross: false });
+  assert.deepEqual(core.originPolicy('https://utastimer.vercel.app', host, ''), { allowed: true, cross: false });
+  assert.deepEqual(core.originPolicy('https://apps.univ.edu.om', host, allow), { allowed: true, cross: true });
+  assert.deepEqual(core.originPolicy('http://10.1.2.3:8080', host, allow), { allowed: true, cross: true });
+  assert.equal(core.originPolicy('https://apps.univ.edu.om', host, '').allowed, false, 'بلا قائمة: لا يُسمح');
+  assert.equal(core.originPolicy('https://evil.example', host, allow).allowed, false);
+  assert.equal(core.originPolicy('https://apps.univ.edu.om.evil.example', host, allow).allowed, false, 'لا مطابقة جزئية');
+  assert.equal(core.originPolicy('http://apps.univ.edu.om', host, allow).allowed, false, 'المخطط يُطابق');
+  assert.equal(core.originPolicy('https://apps.univ.edu.om:8443', host, allow).allowed, false, 'المنفذ يُطابق');
+  assert.equal(core.originPolicy('null', host, '*').allowed, false, 'لا يُقبل «*» ولا الأصل null');
+  assert.equal(core.originPolicy('https://anything.example', host, '*').allowed, false);
+});
+test('parseAllowedOrigins يتجاهل القيم الفاسدة ويوحّد الشكل', () => {
+  assert.deepEqual(core.parseAllowedOrigins(' HTTPS://A.Univ.edu.om/ ,, javascript:alert(1), *, ftp://x.y, https://b.om/path, http://h:99999x'), ['https://a.univ.edu.om']);
+});
+test('corsHeaders: تُرسل فقط للأصل المدرج، وتسمح بترويسة Authorization وطريقة POST دون ملفات ارتباط', () => {
+  const o = 'https://apps.univ.edu.om', pol = core.originPolicy(o, 'x.vercel.app', o);
+  const h = core.corsHeaders(o, pol);
+  assert.equal(h['Access-Control-Allow-Origin'], o); assert.equal(h.Vary, 'Origin');
+  assert.match(h['Access-Control-Allow-Headers'], /Authorization/); assert.match(h['Access-Control-Allow-Methods'], /POST/);
+  assert.ok(!('Access-Control-Allow-Credentials' in h));
+  assert.deepEqual(core.corsHeaders('https://x.vercel.app', core.originPolicy('https://x.vercel.app', 'x.vercel.app', '')), {});
+  assert.deepEqual(core.corsHeaders('https://evil.example', core.originPolicy('https://evil.example', 'x.vercel.app', o)), {});
+});
+function callApi(req) {
+  return new Promise(resolve => {
+    const headers = {}; const res = { statusCode: 200, setHeader: (k, v) => { headers[k] = v; }, end: b => resolve({ status: res.statusCode, headers, body: b }) };
+    require('../api/staff.js')(req, res);
+  });
+}
+test('api/staff.js: طلب الفحص المسبق (OPTIONS) من أصل مدرج يُقبل بترويسات CORS، ومن غيره يُرفض بلا أي ترويسة CORS', async () => {
+  process.env.ALLOWED_ORIGINS = 'https://apps.univ.edu.om';
+  const okRes = await callApi({ method: 'OPTIONS', headers: { origin: 'https://apps.univ.edu.om', host: 'utastimer.vercel.app' } });
+  assert.equal(okRes.status, 204); assert.equal(okRes.headers['Access-Control-Allow-Origin'], 'https://apps.univ.edu.om');
+  const bad = await callApi({ method: 'OPTIONS', headers: { origin: 'https://evil.example', host: 'utastimer.vercel.app' } });
+  assert.equal(bad.status, 403); assert.ok(!('Access-Control-Allow-Origin' in bad.headers)); assert.match(bad.body, /origin/);
+  const same = await callApi({ method: 'OPTIONS', headers: { origin: 'https://utastimer.vercel.app', host: 'utastimer.vercel.app' } });
+  assert.equal(same.status, 204); assert.ok(!('Access-Control-Allow-Origin' in same.headers), 'نفس الموقع لا يحتاج CORS');
+  delete process.env.ALLOWED_ORIGINS;
+  const none = await callApi({ method: 'OPTIONS', headers: { origin: 'https://apps.univ.edu.om', host: 'utastimer.vercel.app' } });
+  assert.equal(none.status, 403, 'بلا ALLOWED_ORIGINS لا يُسمح بأي موقع آخر');
+});

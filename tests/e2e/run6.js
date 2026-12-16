@@ -337,6 +337,48 @@ const REF = S.compute(S.applyFilters(refDs, { scope: 'all' }), { highAbsenceRate
   }
   await s.__ctx.close();
 
+  // ============================================================ 7ب) الموقع على سيرفر الجامعة والدالة على Vercel (أصل مختلف)
+  console.log('— الموقع على سيرفر آخر: الاتصال بدالة الحسابات على Vercel عبر CORS');
+  const remoteBase = 'https://staff-api.example.test/api/staff';
+  const createVia = async pg => {
+    await pg.click('[data-settings-section-target="platform"]'); await settle(600);
+    await pg.select('#staffNewRole', 'member');
+    await pg.evaluate(() => { document.getElementById('staffNewName').value = 'عضو من سيرفر الجامعة'; document.getElementById('staffNewEmail').value = 'remote@utas.test'; document.getElementById('staffNewCode').value = 'Remote-Code-2026'; document.getElementById('staffAddBtn').click(); });
+    await settle(1500);
+  };
+  const r1 = await owner(browser, { remoteApi: true, allowedOrigins: base });
+  await createVia(r1);
+  const rq = (r1.__apiRequests || []);
+  ok('الطلب يذهب إلى عنوان Vercel المضبوط لا إلى سيرفر الجامعة', rq.some(x => x.method === 'POST' && x.url === remoteBase && x.cross === true && x.origin === base), JSON.stringify(rq));
+  ok('وأُنشئ الحساب فعلًا عبر الدالة البعيدة', !!(await L.dbGet(r1, 'staff/remote@utas.test')));
+  await r1.__ctx.close();
+  const r2 = await owner(browser, { remoteApi: true, allowedOrigins: '' });
+  await createVia(r2);
+  const st2 = await r2.$eval('#staffMgmtStatus', e => e.textContent);
+  ok('أصل غير مدرج في ALLOWED_ORIGINS يُرفض ولا يُنشأ حساب، والرسالة تدل على الحل', !(await L.dbGet(r2, 'staff/remote@utas.test')) && /ALLOWED_ORIGINS/.test(st2), st2);
+  r2.__staffMock = null;
+  await r2.__ctx.close();
+  const r3 = await owner(browser, { remoteApi: true, allowedOrigins: base });
+  r3.__staffMock = { status: 404, contentType: 'text/html', body: '<h1>404: NOT_FOUND</h1>' };
+  await createVia(r3);
+  const st3 = await r3.$eval('#staffMgmtStatus', e => e.textContent);
+  ok('404 من الدالة البعيدة: الرسالة تشير إلى STAFF_API_BASE', /STAFF_API_BASE/.test(st3) && !(await L.dbGet(r3, 'staff/remote@utas.test')), st3);
+  await r3.__ctx.close();
+  // تغيير الرمز (ما ظهر له الخطأ) يعمل عبر الدالة البعيدة
+  const r4 = await loginWith(browser, docs, 'tmp@utas.test', P.tmp, { remoteApi: true, allowedOrigins: base });
+  await r4.waitForFunction(() => !document.getElementById('passwordModal').classList.contains('hidden'), { timeout: 15000 }); await settle(400);
+  await fillPw(r4, '', 'Remote-New-Code-2026', 'Remote-New-Code-2026'); await r4.click('#pwSaveBtn'); await settle(1800);
+  ok('تغيير الرمز المؤقت يعمل من موقع آخر عبر Vercel (POST بأصل مختلف مسموح)', (r4.__apiRequests || []).some(x => x.method === 'POST' && x.url === remoteBase && x.cross) && !(await modalOpen(r4, 'passwordModal')) && await vis(r4, '#settingsPanel') && await r4.evaluate(() => window.__ACCOUNTS__['tmp@utas.test'].password === 'Remote-New-Code-2026'));
+  await r4.__ctx.close();
+  // الافتراضي (على Vercel أو محليًا): نفس الموقع بلا أي أصل بعيد
+  const r5 = await owner(browser, {});
+  await r5.click('[data-settings-section-target="platform"]'); await settle(500);
+  await r5.select('#staffNewRole', 'member');
+  await r5.evaluate(() => { document.getElementById('staffNewName').value = 'عضو محلي'; document.getElementById('staffNewEmail').value = 'local@utas.test'; document.getElementById('staffNewCode').value = 'Local-Code-2026X'; document.getElementById('staffAddBtn').click(); });
+  await settle(1200);
+  ok('على Vercel/محليًا: الطلب إلى نفس الموقع (مسار نسبي) كما كان', (r5.__apiRequests || []).length > 0 && r5.__apiRequests.every(x => x.url === base + '/api/staff' && !x.cross), JSON.stringify(r5.__apiRequests));
+  await r5.__ctx.close();
+
   // ============================================================ 8) الإنجليزية: النصوص الجديدة مترجمة
   console.log('— الواجهة الإنجليزية للميزات الجديدة');
   const en = await owner(browser);

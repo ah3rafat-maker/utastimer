@@ -3651,5 +3651,17 @@ window.UTASI18N_EN = [
 [
 "اختبارًا",
 "exams"
+],
+[
+"دالة الخادم /api/staff غير موجودة في هذا النشر. تأكد أن المجلدين api و lib رُفعا إلى GitHub ثم أعد النشر. إن كان الموقع على سيرفر آخر فاضبط STAFF_API_BASE في firebase-config.js.",
+"The /api/staff server function is not present in this deployment. Make sure the api and lib folders are uploaded to GitHub, then redeploy. If the site is hosted on another server, set STAFF_API_BASE in firebase-config.js."
+],
+[
+"دالة الحسابات غير موجودة على عنوان Vercel المضبوط في firebase-config.js (STAFF_API_BASE). تأكد من العنوان ومن نشر المجلدين api و lib هناك.",
+"The accounts function was not found at the Vercel address set in firebase-config.js (STAFF_API_BASE). Check the address and that the api and lib folders are deployed there."
+],
+[
+"تعذر الاتصال بدالة الحسابات على Vercel. تحقق من الإنترنت، ومن أن عنوان هذا الموقع مدرج في ALLOWED_ORIGINS على Vercel.",
+"Could not reach the accounts function on Vercel. Check your internet connection, and that this site's address is listed in ALLOWED_ORIGINS on Vercel."
 ]
 ];

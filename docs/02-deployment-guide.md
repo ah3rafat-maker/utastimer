@@ -11,6 +11,26 @@
 
 > **لا تنشر `firestore.rules` الجديدة وحدها ولا الموقع الجديد وحده.** القواعد الجديدة (الأدوار) لا تعمل مع النسخة القديمة من الموقع، والنسخة الجديدة من الموقع تحتاج القواعد الجديدة وحسابات الأعضاء. اتبع الترتيب في القسم 3 كما هو. وإن كنت قد نشرت قواعد النسخة السابقة (قبل هذه) فاعتبرها قديمة: ستُستبدل بقواعد هذه الحزمة.
 
+## الموقع على سيرفر الجامعة (`https://utastimer-test.utas.edu.om`) والدالة على Vercel
+
+الموقع ملفات ثابتة تعمل على أي سيرفر. أما **إنشاء الحسابات وتعديلها وتغيير رموز الدخول** فتمرّ عبر الدالة `api/staff.js` التي **لا تعمل إلا على Vercel** (تحتاج Node ومفتاح خدمة Firebase). لذلك يبقى مشروع Vercel لهذه الدالة، ويتصل الموقع به تلقائيًا حين يُفتح من سيرفر الجامعة.
+
+**ما يفعله التطبيق:** في `firebase-config.js` السطر `window.STAFF_API_BASE = "https://utastimer.vercel.app"`. إن فُتح الموقع من نطاق غير `*.vercel.app` اتصل بهذا العنوان؛ وعلى Vercel أو محليًا يستعمل نفس الموقع. (اجعله `""` إن كان الموقع والدالة على الخادم نفسه.)
+
+**خطوات مرة واحدة:**
+
+1. **ارفع الحزمة كاملة إلى GitHub وانشر النسخة الرئيسية على Vercel** (الدالة تحتاج المجلدين `api` و`lib` والملفين `package.json` و`package-lock.json`). تأكد أن الرابط `https://utastimer.vercel.app/api/staff` يعرض عند فتحه في المتصفح عبارة «الطريقة غير مسموحة» وليس صفحة 404. استعمل عنوان **الإنتاج** لا عنوان المعاينة (المعاينة محمية وترفض الطلبات الخارجية).
+2. **Vercel ← Settings ← Environment Variables ← Add:** المفتاح `ALLOWED_ORIGINS` والقيمة `https://utastimer-test.utas.edu.om` (بلا شرطة مائلة في النهاية). لعدة مواقع افصل بفاصلة. فعّله لـProduction ثم **Redeploy** (المتغيرات لا تُطبَّق على نشر قائم). لا يُقبل `*`؛ ويُطابَق المخطط والمنفذ حرفيًا.
+3. **Firebase ← Authentication ← Settings ← Authorized domains ← Add domain:** `utastimer-test.utas.edu.om`. من دونها لا يعمل دخول Google (مدير النظام). ودخول الأعضاء بالبريد والرمز لا يتأثر.
+4. **ارفع الملفات الثابتة إلى سيرفر الجامعة** ( `index.html` و`*.js` و`*.css` و`assets/` وما بجوارها). لا حاجة لرفع `api/` و`lib/` ولا `tests/` و`docs/` و`firestore.rules` و`vercel.json` هناك.
+5. **ترويسات الأمان:** `vercel.json` لا يعمل على سيرفر الجامعة، فاطلب من فريق تقنية المعلومات إضافة الترويسات نفسها، مع **إضافة `https://utastimer.vercel.app` إلى `connect-src`** وإلا حجب المتصفح الاتصال بالدالة. السياسة المقترحة:
+   `default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://utastimer.vercel.app https://*.googleapis.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://content.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+   مع `X-Content-Type-Options: nosniff` و`Referrer-Policy: no-referrer` و`Strict-Transport-Security`.
+
+**إن ظهر خطأ:** «تعذر الاتصال بدالة الحسابات على Vercel» ← تحقق من `ALLOWED_ORIGINS` (العنوان حرفيًا) وأنك أعدت النشر، ومن `connect-src` في ترويسات سيرفر الجامعة. «غير موجودة على عنوان Vercel» ← تحقق من `STAFF_API_BASE` ومن نشر المجلدين `api` و`lib`.
+
+**الأمان:** الدالة لا تقبل إلا أصلين: موقعها نفسه، أو ما أدرجته في `ALLOWED_ORIGINS`. التحقق من الهوية برمز Firebase في ترويسة `Authorization` (لا ملفات ارتباط)، ولا يتغير شيء في صلاحيات الحسابات.
+
 ## 1. ما الذي في الحزمة
 
 | الملف/المجلد | الغرض |
@@ -18,7 +38,7 @@
 | `index.html`, `app.js`, `style.css`, `admin.css`, `lang-en.css` | التطبيق (الأدوار، مصفوفة الصلاحيات، ملاحظات اللجنة، مهلة الخمول) وتنسيق لوحة الإدارة وتنسيق الاتجاه الإنجليزي |
 | `i18n.js`, `i18n-en.js` | **تبديل اللغة (عربي/English):** محرّك الترجمة والقاموس الإنجليزي (أكثر من 800 عبارة) |
 | `stats-engine.js`, `report-model.js`, `report-html.js`, `report-paginate.js`, `pdf-writer.js`, `report-xlsx.js`, `stats-ui.js`, `stats.css` | الإحصائيات والتقارير (ترقيم صفحات A4، تنزيل PDF، Excel) |
-| `api/staff.js`, `lib/staff-core.js`, `package.json`, `package-lock.json` | **دالة الخادم** على Vercel لإدارة حسابات الأعضاء (بريد + رمز) |
+| `api/staff.js`, `lib/staff-core.js`, `package.json`, `package-lock.json` | **دالة الخادم** على Vercel لإدارة حسابات الأعضاء (بريد + رمز) وتغيير الرمز؛ تقبل أيضًا الاتصال من المواقع المدرجة في `ALLOWED_ORIGINS` |
 | `assets/vendor/` | المكتبات المحلية (SheetJS 0.20.3، ExcelJS 4.4.0، Firebase 10.12.5، html2canvas 1.4.1) |
 | `firestore.rules` | قواعد أمان Firestore — **الجزء الأهم** |
 | `vercel.json` | ترويسات الأمان وسياسة CSP |
@@ -131,7 +151,7 @@
 ## 7. ملاحظات تشغيلية
 
 - لتغيير بريد المالك: عدّل `PRIMARY_ADMIN_EMAIL` في `app.js`، و`OWNER_EMAIL` في `lib/staff-core.js`، والدالة `owner()` في `firestore.rules`، وانشر الثلاثة.
-- عند تحديث ملفات JavaScript وCSS، ارفع رقم الإصدار في `index.html` (`?v=88`) لإجبار المتصفحات على التحديث.
+- عند تحديث ملفات JavaScript وCSS، ارفع رقم الإصدار في `index.html` (`?v=89`) لإجبار المتصفحات على التحديث.
 - بعد دخول المسؤول تُحمَّل بيانات الإحصائيات عند فتح القسم فقط؛ لا تُحمَّل في شاشات القاعات.
 - مهلة الخمول 15 دقيقة، يسبقها تنبيه ظاهر لمدة دقيقة (التمرير والنقر والكتابة داخل معاينة التقرير تُحسب نشاطًا).
 - التقارير (PDF وExcel) بلا أي نص باسم الكلية أو الجامعة؛ يبقى الشعار فقط (وتصميم صورة الشعار نفسها يتضمن اسم الكلية بالإنجليزية).

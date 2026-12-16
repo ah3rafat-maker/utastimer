@@ -1,7 +1,7 @@
 'use strict';
 /* نقطة نهاية Vercel لإدارة حسابات الأعضاء (POST /api/staff). المنطق في lib/staff-core.js.
    تحتاج متغير البيئة FIREBASE_SERVICE_ACCOUNT (محتوى ملف مفتاح الخدمة JSON، أو base64 له). */
-const { handle } = require('../lib/staff-core.js');
+const { handle, originPolicy, corsHeaders } = require('../lib/staff-core.js');
 
 let cached = null;
 function getAdmin() {
@@ -41,9 +41,12 @@ module.exports = async function (req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   try {
-    // حماية إضافية: لا نقبل طلبًا قادمًا من موقع آخر
+    // لا نقبل طلبًا من موقع آخر إلا إن كان أصله مدرجًا في ALLOWED_ORIGINS (الموقع على سيرفر الجامعة مثلًا)
     const origin = req.headers.origin;
-    if (origin) { let h = ''; try { h = new URL(origin).host; } catch {} if (h !== req.headers.host) { res.statusCode = 403; return res.end(JSON.stringify({ ok: false, error: 'مصدر غير مسموح.', code: 'origin' })); } }
+    const policy = originPolicy(origin, req.headers.host, process.env.ALLOWED_ORIGINS);
+    if (!policy.allowed) { res.statusCode = 403; return res.end(JSON.stringify({ ok: false, error: 'مصدر غير مسموح.', code: 'origin' })); }
+    Object.entries(corsHeaders(origin, policy)).forEach(([k, v]) => res.setHeader(k, v));
+    if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
     const out = await handle({ method: req.method, headers: req.headers, body: req.body }, makeDeps());
     res.statusCode = out.status;
     res.end(JSON.stringify(out.body));

@@ -78,6 +78,17 @@ const NOTE_TYPES = {
   other: "أخرى"
 };
 const STAFF_API_PATH = "/api/staff";
+/** عنوان دالة الحسابات: على Vercel (أو محليًا) نفس الموقع؛ وإن فُتح الموقع من سيرفر آخر (مثل سيرفر الجامعة) تُستدعى الدالة على
+    العنوان المضبوط في firebase-config.js (STAFF_API_BASE). قيمة فارغة = نفس الموقع. */
+function staffApiBase(){
+  const base = typeof window.STAFF_API_BASE === "string" ? window.STAFF_API_BASE.trim().replace(/\/+$/, "") : "";
+  const host = String(window.UTAS_API_HOST_OVERRIDE || location.hostname || "").toLowerCase();
+  const sameHost = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".vercel.app");
+  if (!base || sameHost || !/^https?:\/\/[^\/\s]+$/i.test(base)) return "";
+  if (base.toLowerCase() === location.origin.toLowerCase()) return "";
+  return base;
+}
+function staffApiUrl(){ return staffApiBase() + STAFF_API_PATH; }
 
 // حدود الأمان للملفات والبيانات
 const MAX_EXCEL_BYTES = 8 * 1024 * 1024;     // أقصى حجم لملف Excel
@@ -3759,12 +3770,16 @@ async function callStaffApi(payload){
 async function postStaffApi(token, payload){
   let res;
   try {
-    res = await fetch(STAFF_API_PATH, {
+    res = await fetch(staffApiUrl(), {
       method: "POST", cache: "no-store", credentials: "same-origin",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
       body: JSON.stringify(payload)
     });
-  } catch { throw Object.assign(new Error("تعذر الاتصال بالخادم. تحقق من الإنترنت."), { code: "network" }); }
+  } catch {
+    throw Object.assign(new Error(staffApiBase()
+      ? "تعذر الاتصال بدالة الحسابات على Vercel. تحقق من الإنترنت، ومن أن عنوان هذا الموقع مدرج في ALLOWED_ORIGINS على Vercel."
+      : "تعذر الاتصال بالخادم. تحقق من الإنترنت."), { code: "network" });
+  }
   let data = null;
   try { data = await res.json(); } catch {}
   if (!res.ok || !data || data.ok !== true) {
@@ -3779,7 +3794,9 @@ function staffApiErrorMessage(data, status){
   else if (data && data.error && typeof data.error.message === "string") raw = data.error.message;
   if (raw && /[\u0600-\u06FF]/.test(raw)) return raw;                       // رسالتنا العربية
   const tail = ` (HTTP ${status}${raw ? " — " + raw.slice(0, 120) : ""})`;
-  if (status === 404) return "دالة الخادم /api/staff غير موجودة في هذا النشر. تأكد أن المجلدين api و lib رُفعا إلى GitHub ثم أعد النشر." + tail;
+  if (status === 404) return staffApiBase()
+    ? "دالة الحسابات غير موجودة على عنوان Vercel المضبوط في firebase-config.js (STAFF_API_BASE). تأكد من العنوان ومن نشر المجلدين api و lib هناك." + tail
+    : "دالة الخادم /api/staff غير موجودة في هذا النشر. تأكد أن المجلدين api و lib رُفعا إلى GitHub ثم أعد النشر. إن كان الموقع على سيرفر آخر فاضبط STAFF_API_BASE في firebase-config.js." + tail;
   if (status === 401) return "رفضت Vercel الطلب (غالبًا حماية النشر Deployment Protection للمعاينة)." + tail;
   if (status >= 500) return "تعطّلت دالة الخادم قبل تنفيذ الطلب. راجع Vercel ← Logs، وتأكد من رفع lib و package.json وضبط FIREBASE_SERVICE_ACCOUNT." + tail;
   return "تعذر تنفيذ الطلب على الخادم." + tail;
