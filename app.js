@@ -549,9 +549,11 @@ function initCloudSync(){
         if (rows) applyCloudRows(rows, data.updatedAt || Date.now());
       }
       cloudFirstSyncResolved = true;
+      try { if (!currentHall) populateHalls(); } catch (e) { console.error(e); }   // بعد وصول بيانات السحابة الأولى: حدّث رسالة الشاشة الرئيسية
     }, err => {
       console.error(err);
       cloudFirstSyncResolved = true;
+      try { if (!currentHall) populateHalls(); } catch (e2) { console.error(e2); }
       setCloudStatus("تعذر قراءة بيانات Firestore. تحقق من Rules أو إعدادات المشروع.");
     });
 
@@ -963,15 +965,51 @@ function setTitles(){
   }
 }
 
+// أسماء الأشهر (إنجليزي مختصر + عربي بالتسميتين الشائعتين) لقراءة التواريخ المكتوبة بالحروف.
+const MONTH_WORDS = [
+  [1, /\b(jan|january)\b|يناير|كانون\s*الثاني|جانفي/i], [2, /\b(feb|february)\b|فبراير|شباط|فيفري/i],
+  [3, /\b(mar|march)\b|مارس|آذار|اذار/i], [4, /\b(apr|april)\b|أبريل|ابريل|نيسان|أفريل/i],
+  [5, /\b(may)\b|مايو|أيار|ايار/i], [6, /\b(jun|june)\b|يونيو|يونيه|حزيران|جوان/i],
+  [7, /\b(jul|july)\b|يوليو|يوليه|تموز|جويلية/i], [8, /\b(aug|august)\b|أغسطس|اغسطس|(?<![\u0600-\u06FF])آب(?![\u0600-\u06FF])|غشت/i],
+  [9, /\b(sep|sept|september)\b|سبتمبر|أيلول|ايلول/i], [10, /\b(oct|october)\b|أكتوبر|اكتوبر|تشرين\s*الأول|تشرين\s*الاول/i],
+  [11, /\b(nov|november)\b|نوفمبر|تشرين\s*الثاني/i], [12, /\b(dec|december)\b|ديسمبر|كانون\s*الأول|كانون\s*الاول/i]
+];
+function isoFromYMD(y, m, d){
+  if (!(y >= 2000 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return "";
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+// رقم تسلسلي لتاريخ Excel (أيام منذ 1899-12-30) ← YYYY-MM-DD؛ يُقبل بين سنتي 2000 و2100 فقط.
+function isoFromExcelSerial(n){
+  if (!(n >= 36526 && n <= 73415)) return "";
+  const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000);
+  return isoFromYMD(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
 function normalizeDate(value){
   const raw = clean(value);
   if (!raw) return "";
   const arabicDigits = raw.replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  if (/^\d{5}(\.\d+)?$/.test(arabicDigits)) { const iso = isoFromExcelSerial(Number(arabicDigits)); if (iso) return iso; }
   const parts = arabicDigits.split(/[\/\-\.]/).map(p => p.trim()).filter(Boolean);
-  if (parts.length === 3) {
+  if (parts.length === 3 && parts.every(p => /^\d+$/.test(p))) {
     let [a,b,c] = parts.map(Number);
     if (a > 31) return `${a}-${pad(b)}-${pad(c)}`;
+    if (c < 100) {                       // سنة من خانتين (مثل 12/21/26 الناتجة عن تنسيق Excel الافتراضي شهر/يوم/سنة)
+      const y = 2000 + c;
+      if (a > 12) return isoFromYMD(y, b, a) || `${y}-${pad(b)}-${pad(a)}`;
+      return isoFromYMD(y, a, b) || `${y}-${pad(a)}-${pad(b)}`;
+    }
+    if (b > 12 && a <= 12) return `${c}-${pad(a)}-${pad(b)}`;   // شهر/يوم/سنة صريح (اليوم لا يتجاوز 12 في خانة الشهر)
     return `${c}-${pad(b)}-${pad(a)}`;
+  }
+  // تاريخ بالحروف: «21-Dec-26» أو «الاثنين 21 ديسمبر 2026» أو «21 كانون الأول 2026»
+  const mw = MONTH_WORDS.find(([, re]) => re.test(arabicDigits));
+  if (mw) {
+    const nums = (arabicDigits.match(/\d+/g) || []).map(Number);
+    const dayN = nums.find(n => n >= 1 && n <= 31);
+    const yearN = nums.filter(n => n !== dayN || nums.length === 1).find(n => n >= 100 || (n > 31 && n < 100)) || (nums.length >= 2 ? nums[nums.length - 1] : 0);
+    const y = yearN && yearN < 100 ? 2000 + yearN : yearN;
+    const iso = isoFromYMD(y, mw[0], dayN);
+    if (iso) return iso;
   }
   const dt = new Date(raw);
   if (!isNaN(dt)) return `${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())}`;
@@ -1109,24 +1147,35 @@ function termPartsFromText(text){
   const key = m ? termNameKey(m[1]) : "";
   return key ? { key, year: Number(m[2]) } : null;
 }
-// فصل التاريخ: نوفمبر–مارس خريف، أبريل–يوليو ربيع، أغسطس–أكتوبر صيف (يناير–مارس تتبع خريف السنة السابقة).
+// فصل التاريخ: أكتوبر–منتصف مارس خريف، منتصف مارس–منتصف يوليو ربيع، منتصف يوليو–سبتمبر صيف (التواريخ غير المفهومة تُهمَل).
 function termPartsOfDate(dateStr){
-  const [y, m] = normalizeDate(dateStr).split("-").map(Number);
-  if (!y || !m) return null;
-  if (m >= 11) return { key: "fall", year: y };
-  if (m <= 3) return { key: "fall", year: y - 1 };
-  if (m <= 7) return { key: "spring", year: y };
+  const m0 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalizeDate(dateStr));
+  if (!m0) return null;
+  const y = Number(m0[1]), m = Number(m0[2]), d = Number(m0[3]);
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const md = m * 100 + d;
+  if (md >= 1001) return { key: "fall", year: y };
+  if (md <= 315) return { key: "fall", year: y - 1 };
+  if (md <= 715) return { key: "spring", year: y };
   return { key: "summer", year: y };
 }
-// فصل الجدول المرفوع = فصل التاريخ الأوسط بين اختباراته.
+// فصل الجدول المرفوع = فصل التاريخ الأوسط بين تواريخه المفهومة؛ null إن لم يوجد تاريخ مفهوم.
 function getScheduleTermParts(){
-  const dates = allExams.map(e => normalizeDate(e.date)).filter(Boolean).sort();
+  const dates = allExams.map(e => normalizeDate(e.date)).filter(d => termPartsOfDate(d)).sort();
   if (!dates.length) return null;
   return termPartsOfDate(dates[Math.floor(dates.length / 2)]);
 }
 function scheduleMatchesTerm(registered){
   const sched = getScheduleTermParts();
   return !!sched && !!registered && sched.key === registered.key && sched.year === registered.year;
+}
+// هل مضت فترة امتحانات الفصل؟ (خريف: حتى نهاية يناير، ربيع: حتى نهاية يونيو، صيف: حتى منتصف سبتمبر).
+function termExamPeriodEnded(term, now){
+  if (!term) return false;
+  const end = term.key === "fall" ? new Date(term.year + 1, 0, 31, 23, 59, 59)
+    : term.key === "spring" ? new Date(term.year, 5, 30, 23, 59, 59)
+    : new Date(term.year, 8, 15, 23, 59, 59);
+  return now > end;
 }
 function getCurrentTermText(){
   const term = getDisplayTerm();
@@ -1148,13 +1197,22 @@ function renderNoExamState(){
   const ayLine = `<p>للعام الأكاديمي ${escapeHtml(term.academicYear || "")}</p>`;
   // الجدول المرفوع غير مرتبط بفصل: نستنتج فصله من تواريخ اختباراته ونقارنه بالفصل المسجل في الإعدادات.
   const registered = termPartsFromText(term.semester);
-  if (registered && (!allExams.length || !scheduleMatchesTerm(registered))) {
-    empty.innerHTML = `<h2>لم يُرفع جدول الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)}) بعد</h2>${ayLine}`;
-    return;
+  const endedHtml = `<h2>انتهت الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)})</h2>${ayLine}`;
+  if (registered) {
+    const sched = getScheduleTermParts();
+    const noScheduleForTerm = !allExams.length || (sched && !scheduleMatchesTerm(registered));
+    if (noScheduleForTerm) {
+      if (!allExams.length && cloudReady && !cloudFirstSyncResolved) { empty.innerHTML = ""; empty.classList.add("hidden"); return; }   // بيانات السحابة لم تصل بعد: لا نُظهر «لم يُرفع» مؤقتًا
+      // فصل مضى: «انتهت»؛ فصل حالي أو قادم بلا جدول له: «لم يُرفع جدول».
+      empty.innerHTML = termExamPeriodEnded(registered, now)
+        ? endedHtml
+        : `<h2>لم يُرفع جدول الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)}) بعد</h2>${ayLine}`;
+      return;
+    }
   }
   const lastEnd = getLastExamEnd();
   if (lastEnd && now > lastEnd) {
-    empty.innerHTML = `<h2>انتهت الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)})</h2>${ayLine}`;
+    empty.innerHTML = endedHtml;
     return;
   }
   const firstStart = getFirstExamStart();
@@ -4341,6 +4399,8 @@ function parseExcelEventFile(file, callback){
       if (!wb.SheetNames.length) return alert("الملف لا يحتوي على أوراق.");
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const raw = XLSX.utils.sheet_to_json(sheet, { header:1, defval:"", raw:false, blankrows:false });
+      // نسخة بقيم خام: خلايا التاريخ في Excel أرقام تسلسلية، ونصّها المنسّق قد يكون «12/21/26» (شهر/يوم) أو «21-Dec-26» فيُساء فهمه.
+      const rawValues = XLSX.utils.sheet_to_json(sheet, { header:1, defval:"", raw:true, blankrows:false });
       const headerRowIndex = raw.findIndex(row => Array.isArray(row) && row.map(clean).includes("رمز المقرر") && row.map(clean).includes("القاعة"));
       if (headerRowIndex < 0) return alert("لم يتم العثور على صف العناوين المطلوب (رمز المقرر، القاعة، ...).");
       const headers = raw[headerRowIndex].map(clean);
@@ -4348,12 +4408,19 @@ function parseExcelEventFile(file, callback){
       EXAM_COLUMNS.forEach(c => { colIndex[c] = headers.indexOf(c); });
       let overLimit = 0;
       const rows = [];
-      for (const r of raw.slice(headerRowIndex + 1)) {
+      const dateCol = colIndex["التاريخ"];
+      const sameShape = rawValues.length === raw.length;
+      for (let ri = headerRowIndex + 1; ri < raw.length; ri++) {
+        const r = raw[ri];
         if (!Array.isArray(r) || !r.some(cell => clean(cell))) continue;
         if (rows.length >= MAX_EXCEL_ROWS) { overLimit++; continue; }
         // نحتفظ بالأعمدة المعروفة فقط (لا نمرّر أي أعمدة أو أسماء حقول عشوائية إلى قاعدة البيانات).
         const obj = {};
         EXAM_COLUMNS.forEach(c => { obj[c] = colIndex[c] >= 0 ? sanitizeCell(r[colIndex[c]]) : ""; });
+        if (sameShape && dateCol >= 0) {
+          const nv = rawValues[ri] && rawValues[ri][dateCol];
+          if (typeof nv === "number") { const iso = isoFromExcelSerial(nv); if (iso) obj["التاريخ"] = iso; }
+        }
         rows.push(obj);
       }
       callback(rows, { overLimit, missingColumns: EXAM_COLUMNS.filter(c => colIndex[c] < 0) });

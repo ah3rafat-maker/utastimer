@@ -1,7 +1,9 @@
 'use strict';
 // رسالة الشاشة الرئيسية حسب الفصل المسجل في الإعدادات وفصل الجدول المرفوع:
 // لم تبدأ (مع تاريخ أول يوم) / انتهت / جدول من فصل آخر أو غير مرفوع / بين أيام الاختبارات، بالعربية والإنجليزية.
+const fs = require('fs'), path = require('path');
 const L = require('./lib.js');
+const XLSX = require(path.join(L.ROOT, 'assets/vendor/xlsx.full.min.js'));
 const results = []; let failed = 0;
 const ok = (name, cond, extra) => { results.push(cond); if (!cond) failed++; console.log((cond ? '  ✓ ' : '  ✗ ') + name + (cond ? '' : '  → ' + extra)); };
 
@@ -78,6 +80,47 @@ const D = n => `2026-12-${String(n).padStart(2, '0')}`;
   console.log('— جدول يناير يتبع خريف السنة السابقة');
   const h = await home(browser, docsFor(sched(['2027-01-04', '2027-01-06']), 'خريف', '2026 - 2027'), '2026-12-19T15:00:00+04:00');
   ok('جدول 2027-01 مع خريف 2026 ⇒ لم تبدأ (وليس «غير مرفوع»)', /لم تبدأ/.test(h.h2) && h.ps[1] === 'وتبدأ يوم الاثنين 04 / 01 / 2027', JSON.stringify(h));
+
+  console.log('— فصل مضى: لا يصح «لم يُرفع جدول»');
+  const p1 = await home(browser, docsFor(sched([D(21), D(22)]), 'ربيع', '2025 - 2026'), '2026-12-19T15:00:00+04:00');
+  ok('ربيع 2026 (مضى) والجدول المرفوع لخريف 2026 ⇒ انتهت … (ربيع 2026)', p1.h2 === 'انتهت الامتحانات النهائية للفصل الدراسي (ربيع 2026)' && p1.ps[0] === 'للعام الأكاديمي 2025 - 2026', JSON.stringify(p1));
+  const p2 = await home(browser, docsFor([], 'ربيع', '2025 - 2026'), '2026-12-19T15:00:00+04:00');
+  ok('ربيع 2026 (مضى) ولا جدول ⇒ انتهت … (ربيع 2026) وليس «لم يُرفع»', /^انتهت/.test(p2.h2) && /ربيع 2026/.test(p2.h2), JSON.stringify(p2));
+  const p3 = await home(browser, docsFor([], 'خريف', '2027 - 2028'), '2026-12-19T15:00:00+04:00');
+  ok('فصل قادم (خريف 2027) ولا جدول ⇒ لم يُرفع جدول', /^لم يُرفع جدول/.test(p3.h2), JSON.stringify(p3));
+  const p4 = await home(browser, docsFor([], 'خريف', '2026 - 2027'), '2027-02-10T10:00:00+04:00');
+  ok('خريف 2026 بعد نهاية يناير 2027 ولا جدول ⇒ انتهت', /^انتهت/.test(p4.h2), JSON.stringify(p4));
+
+  console.log('— صيغ التواريخ المخزّنة (من ملف Excel بتواريخ فعلية) تُقرأ صحيحًا');
+  for (const [label, val] of [['12/21/26 (شهر/يوم/سنة بسنة من خانتين)', '12/21/26'], ['21-Dec-26', '21-Dec-26'], ['رقم تسلسلي 46377', '46377'], ['الاثنين 21 ديسمبر 2026', 'الاثنين 21 ديسمبر 2026'], ['٢١/١٢/٢٠٢٦ بأرقام عربية', '٢١/١٢/٢٠٢٦']]) {
+    const r = await home(browser, docsFor([row(val, '09:00 - 11:00')], 'خريف', '2026 - 2027'), '2026-12-19T15:00:00+04:00');
+    ok('جدول بتاريخ «' + label + '» ⇒ لم تبدأ + تبدأ يوم الاثنين 21 / 12 / 2026', /^لم تبدأ/.test(r.h2) && r.ps[1] === 'وتبدأ يوم الاثنين 21 / 12 / 2026', JSON.stringify(r));
+  }
+  const bad = await home(browser, docsFor([row('غير محدد', '09:00 - 11:00')], 'خريف', '2026 - 2027'), '2026-12-19T15:00:00+04:00');
+  ok('تواريخ غير مفهومة: لا ادّعاء «لم يُرفع» ولا «انتهت»', !/لم يُرفع|^انتهت/.test(bad.h2), JSON.stringify(bad));
+
+  console.log('— لا مستند امتحانات في السحابة (يُعاد العرض بعد أول مزامنة)');
+  const noDoc = { 'settings/config': { attendanceTime: '30', semester: 'خريف', academicYear: '2026 - 2027' } };
+  const nd = await home(browser, noDoc, '2026-12-19T15:00:00+04:00');
+  ok('بلا مستند: تظهر «لم يُرفع جدول … (خريف 2026) بعد»', nd.h2 === 'لم يُرفع جدول الامتحانات النهائية للفصل الدراسي (خريف 2026) بعد', JSON.stringify(nd));
+
+  console.log('— رفع ملف Excel بخلايا تاريخ فعلية');
+  const HEAD = ['رمز المقرر', 'اسم المقرر', 'الشعبة', 'اليوم', 'التاريخ', 'الفترة', 'عدد الطلاب', 'القاعة'];
+  const TMP = fs.mkdtempSync(path.join(require('os').tmpdir(), 'utas-run7-'));
+  const d21 = new Date(Date.UTC(2026, 11, 21));
+  const up = [['خلية تاريخ بالتنسيق الافتراضي', { t: 'd', v: d21 }, null], ['خلية تاريخ d-mmm-yy', { t: 'd', v: d21 }, 'd-mmm-yy'], ['خلية تاريخ dd/mm/yyyy', { t: 'd', v: d21 }, 'dd/mm/yyyy'], ['خلية رقمية (تسلسلي)', { t: 'n', v: 46377 }, null], ['نص 21/12/2026', { t: 's', v: '21/12/2026' }, null]];
+  const pg = await L.newPage(browser, {}, at('2026-12-19T15:00:00+04:00'), {});
+  await pg.goto(L.base + '/#admin', { waitUntil: 'load' }); await L.sleep(400);
+  for (const [label, cell, z] of up) {
+    const ws = XLSX.utils.aoa_to_sheet([HEAD, ['EDU101', 'مقرر', '1', 'الاثنين', 'x', '09:00 - 11:00', 20, 'A1']]);
+    ws.E2 = cell; if (z) ws.E2.z = z;
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'S1');
+    const f = path.join(TMP, 'd.xlsx'); fs.writeFileSync(f, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', cellDates: true }));
+    const inp = await pg.$('#excelFile'); await inp.uploadFile(f); await L.sleep(700);
+    const got = await pg.evaluate(() => { const r = (pendingExcelRows || [])[0] || {}; return { raw: r['التاريخ'], norm: normalizeExam(r).date }; });
+    ok('رفع: ' + label + ' ⇒ 2026-12-21', got.norm === '2026-12-21', JSON.stringify(got));
+  }
+  await pg.__ctx.close();
 
   console.log('— الإنجليزية');
   const en1 = await home(browser, fallDocs, '2026-12-19T15:00:00+04:00', 'en');
