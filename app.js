@@ -1091,6 +1091,43 @@ function getLastExamEnd(){
   if (!ends.length) return null;
   return new Date(Math.max(...ends.map(d => d.getTime())));
 }
+function getFirstExamStart(){
+  const starts = allExams.filter(e => e.period).map(getExamStart).filter(d => !isNaN(d));
+  if (!starts.length) return null;
+  return new Date(Math.min(...starts.map(d => d.getTime())));
+}
+// رمز الفصل: خريف/ربيع/صيف (يقبل «صيفي») + سنة الفصل نفسه (الخريف = السنة الأولى من العام، والباقي الثانية).
+function termNameKey(name){
+  const s = String(name || "").trim();
+  if (s.startsWith("خر")) return "fall";
+  if (s.startsWith("رب")) return "spring";
+  if (s.startsWith("صي")) return "summer";
+  return "";
+}
+function termPartsFromText(text){
+  const m = String(text || "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).trim().match(/^(\S+)\s+(\d{4})$/);
+  const key = m ? termNameKey(m[1]) : "";
+  return key ? { key, year: Number(m[2]) } : null;
+}
+// فصل التاريخ: نوفمبر–مارس خريف، أبريل–يوليو ربيع، أغسطس–أكتوبر صيف (يناير–مارس تتبع خريف السنة السابقة).
+function termPartsOfDate(dateStr){
+  const [y, m] = normalizeDate(dateStr).split("-").map(Number);
+  if (!y || !m) return null;
+  if (m >= 11) return { key: "fall", year: y };
+  if (m <= 3) return { key: "fall", year: y - 1 };
+  if (m <= 7) return { key: "spring", year: y };
+  return { key: "summer", year: y };
+}
+// فصل الجدول المرفوع = فصل التاريخ الأوسط بين اختباراته.
+function getScheduleTermParts(){
+  const dates = allExams.map(e => normalizeDate(e.date)).filter(Boolean).sort();
+  if (!dates.length) return null;
+  return termPartsOfDate(dates[Math.floor(dates.length / 2)]);
+}
+function scheduleMatchesTerm(registered){
+  const sched = getScheduleTermParts();
+  return !!sched && !!registered && sched.key === registered.key && sched.year === registered.year;
+}
 function getCurrentTermText(){
   const term = getDisplayTerm();
   if (term && term.active) return term;
@@ -1107,10 +1144,23 @@ function renderNoExamState(){
   try { const select = document.getElementById("hallSelect"); if (select) select.value = ""; } catch {}
   empty.classList.remove("hidden");
   const now = new Date();
+  const term = getCurrentTermText();
+  const ayLine = `<p>للعام الأكاديمي ${escapeHtml(term.academicYear || "")}</p>`;
+  // الجدول المرفوع غير مرتبط بفصل: نستنتج فصله من تواريخ اختباراته ونقارنه بالفصل المسجل في الإعدادات.
+  const registered = termPartsFromText(term.semester);
+  if (registered && (!allExams.length || !scheduleMatchesTerm(registered))) {
+    empty.innerHTML = `<h2>لم يُرفع جدول الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)}) بعد</h2>${ayLine}`;
+    return;
+  }
   const lastEnd = getLastExamEnd();
   if (lastEnd && now > lastEnd) {
-    const term = getCurrentTermText();
-    empty.innerHTML = `<h2>انتهت الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)})</h2><p>للعام الأكاديمي ${escapeHtml(term.academicYear || "")}</p>`;
+    empty.innerHTML = `<h2>انتهت الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)})</h2>${ayLine}`;
+    return;
+  }
+  const firstStart = getFirstExamStart();
+  if (firstStart && now < firstStart) {
+    const f = formatShortDateTime(firstStart);
+    empty.innerHTML = `<h2>لم تبدأ الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)}) بعد</h2>${ayLine}<p>وتبدأ يوم ${escapeHtml(f.day)} ${escapeHtml(f.date)}</p>`;
     return;
   }
   const next = getNearestFutureExam(now);

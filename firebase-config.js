@@ -13,4 +13,4 @@ window.FIREBASE_CONFIG = {
    - إن كان الموقع على سيرفر آخر (مثل سيرفر الجامعة) تُستدعى الدالة على هذا العنوان، ويجب أن يُدرج عنوان موقعك
      في متغير ALLOWED_ORIGINS على Vercel (انظر docs/02-deployment-guide.md).
    - اجعله "" إن كان الموقع والدالة على نفس الخادم. */
-window.STAFF_API_BASE = "https://utastimer.vercel.app";
+window.STAFF_API_BASE = "https://utastimeradministrator.vercel.app";

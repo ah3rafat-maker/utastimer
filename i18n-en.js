@@ -393,6 +393,18 @@ window.UTASI18N_EN = [
 "The Final Exams for Semester ({}) have ended"
 ],
 [
+"لم تبدأ الامتحانات النهائية للفصل الدراسي ({}) بعد",
+"The Final Exams for Semester ({}) have not started yet"
+],
+[
+"وتبدأ يوم {} {}",
+"Starting on {} {}"
+],
+[
+"لم يُرفع جدول الامتحانات النهائية للفصل الدراسي ({}) بعد",
+"The Final Exams schedule for Semester ({}) has not been uploaded yet"
+],
+[
 "انتهت الجلسة. سجّل الدخول من جديد.",
 "The session has ended. Sign in again."
 ],

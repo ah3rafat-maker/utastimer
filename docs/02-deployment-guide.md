@@ -11,20 +11,22 @@
 
 > **لا تنشر `firestore.rules` الجديدة وحدها ولا الموقع الجديد وحده.** القواعد الجديدة (الأدوار) لا تعمل مع النسخة القديمة من الموقع، والنسخة الجديدة من الموقع تحتاج القواعد الجديدة وحسابات الأعضاء. اتبع الترتيب في القسم 3 كما هو. وإن كنت قد نشرت قواعد النسخة السابقة (قبل هذه) فاعتبرها قديمة: ستُستبدل بقواعد هذه الحزمة.
 
+> **هذه النسخة (رسالة الشاشة الرئيسية حسب الفصل المسجل: «لم تبدأ» مع تاريخ أول يوم، «انتهت»، «لم يُرفع جدول» للفصل):** تغيّرت `app.js` و`i18n-en.js` و`index.html` فقط. لا تغيير في `firestore.rules` ولا في دالة الخادم، فلا حاجة لإعادة نشرهما. على سيرفر الجامعة استبدل الملفات الثابتة كلها (رقم الإصدار `?v=91`) وحدّث الصفحة بالضغط على Cmd+Shift+R.
+
 ## الموقع على سيرفر الجامعة (`https://utastimer-test.utas.edu.om`) والدالة على Vercel
 
 الموقع ملفات ثابتة تعمل على أي سيرفر. أما **إنشاء الحسابات وتعديلها وتغيير رموز الدخول** فتمرّ عبر الدالة `api/staff.js` التي **لا تعمل إلا على Vercel** (تحتاج Node ومفتاح خدمة Firebase). لذلك يبقى مشروع Vercel لهذه الدالة، ويتصل الموقع به تلقائيًا حين يُفتح من سيرفر الجامعة.
 
-**ما يفعله التطبيق:** في `firebase-config.js` السطر `window.STAFF_API_BASE = "https://utastimer.vercel.app"`. إن فُتح الموقع من نطاق غير `*.vercel.app` اتصل بهذا العنوان؛ وعلى Vercel أو محليًا يستعمل نفس الموقع. (اجعله `""` إن كان الموقع والدالة على الخادم نفسه.)
+**ما يفعله التطبيق:** في `firebase-config.js` السطر `window.STAFF_API_BASE = "https://utastimeradministrator.vercel.app"`. إن فُتح الموقع من نطاق غير `*.vercel.app` اتصل بهذا العنوان؛ وعلى Vercel أو محليًا يستعمل نفس الموقع. (اجعله `""` إن كان الموقع والدالة على الخادم نفسه.)
 
 **خطوات مرة واحدة:**
 
-1. **ارفع الحزمة كاملة إلى GitHub وانشر النسخة الرئيسية على Vercel** (الدالة تحتاج المجلدين `api` و`lib` والملفين `package.json` و`package-lock.json`). تأكد أن الرابط `https://utastimer.vercel.app/api/staff` يعرض عند فتحه في المتصفح عبارة «الطريقة غير مسموحة» وليس صفحة 404. استعمل عنوان **الإنتاج** لا عنوان المعاينة (المعاينة محمية وترفض الطلبات الخارجية).
+1. **ارفع الحزمة كاملة إلى GitHub وانشر النسخة الرئيسية على Vercel** (الدالة تحتاج المجلدين `api` و`lib` والملفين `package.json` و`package-lock.json`). تأكد أن الرابط `https://utastimeradministrator.vercel.app/api/staff` يعرض عند فتحه في المتصفح عبارة «الطريقة غير مسموحة» وليس صفحة 404. استعمل عنوان **الإنتاج** لا عنوان المعاينة (المعاينة محمية وترفض الطلبات الخارجية).
 2. **Vercel ← Settings ← Environment Variables ← Add:** المفتاح `ALLOWED_ORIGINS` والقيمة `https://utastimer-test.utas.edu.om` (بلا شرطة مائلة في النهاية). لعدة مواقع افصل بفاصلة. فعّله لـProduction ثم **Redeploy** (المتغيرات لا تُطبَّق على نشر قائم). لا يُقبل `*`؛ ويُطابَق المخطط والمنفذ حرفيًا.
 3. **Firebase ← Authentication ← Settings ← Authorized domains ← Add domain:** `utastimer-test.utas.edu.om`. من دونها لا يعمل دخول Google (مدير النظام). ودخول الأعضاء بالبريد والرمز لا يتأثر.
 4. **ارفع الملفات الثابتة إلى سيرفر الجامعة** ( `index.html` و`*.js` و`*.css` و`assets/` وما بجوارها). لا حاجة لرفع `api/` و`lib/` ولا `tests/` و`docs/` و`firestore.rules` و`vercel.json` هناك.
-5. **ترويسات الأمان:** `vercel.json` لا يعمل على سيرفر الجامعة، فاطلب من فريق تقنية المعلومات إضافة الترويسات نفسها، مع **إضافة `https://utastimer.vercel.app` إلى `connect-src`** وإلا حجب المتصفح الاتصال بالدالة. السياسة المقترحة:
-   `default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://utastimer.vercel.app https://*.googleapis.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://content.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+5. **ترويسات الأمان:** `vercel.json` لا يعمل على سيرفر الجامعة، فاطلب من فريق تقنية المعلومات إضافة الترويسات نفسها، مع **إضافة `https://utastimeradministrator.vercel.app` إلى `connect-src`** وإلا حجب المتصفح الاتصال بالدالة. السياسة المقترحة:
+   `default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://utastimeradministrator.vercel.app https://*.googleapis.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://content.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
    مع `X-Content-Type-Options: nosniff` و`Referrer-Policy: no-referrer` و`Strict-Transport-Security`.
 
 **إن ظهر خطأ:** «تعذر الاتصال بدالة الحسابات على Vercel» ← تحقق من `ALLOWED_ORIGINS` (العنوان حرفيًا) وأنك أعدت النشر، ومن `connect-src` في ترويسات سيرفر الجامعة. «غير موجودة على عنوان Vercel» ← تحقق من `STAFF_API_BASE` ومن نشر المجلدين `api` و`lib`.
@@ -58,7 +60,7 @@
    - **Google:** مفعّل (دخولك أنت).
    - **Anonymous:** مفعّل (لجنة الدعم).
    - **Email/Password:** **فعّله الآن** (حسابات النائب والرئيس والعميد وأعضاء اللجنة). اترك «Email link (passwordless)» مطفأً.
-2. **Authentication ← Settings ← Authorized domains:** أضف نطاق Vercel الفعلي (مثل `utastimer.vercel.app`) ونطاق المعاينة إن أردت التجربة عليه.
+2. **Authentication ← Settings ← Authorized domains:** أضف نطاق Vercel الفعلي (مثل `utastimeradministrator.vercel.app`) ونطاق المعاينة إن أردت التجربة عليه.
 
 ### ب) مفتاح الخدمة لدالة الخادم (مرة واحدة)
 
@@ -151,7 +153,7 @@
 ## 7. ملاحظات تشغيلية
 
 - لتغيير بريد المالك: عدّل `PRIMARY_ADMIN_EMAIL` في `app.js`، و`OWNER_EMAIL` في `lib/staff-core.js`، والدالة `owner()` في `firestore.rules`، وانشر الثلاثة.
-- عند تحديث ملفات JavaScript وCSS، ارفع رقم الإصدار في `index.html` (`?v=89`) لإجبار المتصفحات على التحديث.
+- عند تحديث ملفات JavaScript وCSS، ارفع رقم الإصدار في `index.html` (`?v=91`) لإجبار المتصفحات على التحديث.
 - بعد دخول المسؤول تُحمَّل بيانات الإحصائيات عند فتح القسم فقط؛ لا تُحمَّل في شاشات القاعات.
 - مهلة الخمول 15 دقيقة، يسبقها تنبيه ظاهر لمدة دقيقة (التمرير والنقر والكتابة داخل معاينة التقرير تُحسب نشاطًا).
 - التقارير (PDF وExcel) بلا أي نص باسم الكلية أو الجامعة؛ يبقى الشعار فقط (وتصميم صورة الشعار نفسها يتضمن اسم الكلية بالإنجليزية).
