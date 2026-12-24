@@ -1451,7 +1451,13 @@ body, .support-page, .support-shell, .support-dashboard-card{max-width:100%;}
 .attendance-table{width:100%;border-collapse:collapse;font-size:15px;table-layout:fixed}
 .attendance-table th,.attendance-table td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:center;vertical-align:middle}
 .attendance-table th{background:#F1F6FE;color:var(--ink);font-weight:700;position:sticky;top:0;z-index:1}
-.attendance-table input{height:38px;font-size:16px;border-radius:10px;text-align:center;width:90px;padding:0 8px}
+.attendance-table input{height:52px;font-size:24px;font-weight:700;border-radius:12px;text-align:center;width:84px;padding:0 6px;-moz-appearance:textfield;appearance:textfield}
+.attendance-table input::-webkit-inner-spin-button,.attendance-table input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.attendance-table th:last-child{width:236px}
+.absence-stepper{display:inline-flex;align-items:center;justify-content:center;gap:8px;direction:ltr}
+.absence-step{flex:0 0 52px;width:52px;height:52px;padding:0;border:1px solid var(--line);border-radius:12px;background:#EAF1FD;color:var(--ink);font-size:30px;font-weight:700;line-height:1;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.absence-step:active:not(:disabled){background:#CFE0FB}
+.absence-step:disabled{opacity:.4;cursor:default}
 .support-notification.is-absence{background:#EFF6FF!important;border-color:#93C5FD!important;box-shadow:0 8px 18px rgba(37,99,235,.10)!important}
 .support-notification.is-absence div strong{color:#1D4ED8!important}
 .support-notification.is-early-finish{background:#FFF7ED!important;border-color:#FDBA74!important;box-shadow:0 8px 18px rgba(234,88,12,.10)!important}
@@ -1471,7 +1477,11 @@ body, .support-page, .support-shell, .support-dashboard-card{max-width:100%;}
   .absence-summary-card{position:static!important;transform:none!important;width:min(330px,92vw)!important}
   .attendance-table{font-size:12px}
   .attendance-table th,.attendance-table td{padding:6px 4px}
-  .attendance-table input{width:70px;height:34px;font-size:14px}
+  .attendance-table input{width:42px;height:44px;font-size:18px;padding:0 2px}
+  .attendance-table th:last-child{width:136px}
+  .attendance-table td:nth-child(2),.attendance-table td:nth-child(3){font-size:10px;overflow-wrap:anywhere}
+  .absence-stepper{gap:4px}
+  .absence-step{flex-basis:38px;width:38px;height:44px;font-size:24px}
 }
 .absence-summary-card.hidden{display:none!important}
 .early-end-btn.hidden{display:none!important}

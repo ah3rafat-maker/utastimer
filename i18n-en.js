@@ -1369,6 +1369,14 @@ window.UTASI18N_EN = [
 "Full screen"
 ],
 [
+"زيادة",
+"Increase"
+],
+[
+"نقصان",
+"Decrease"
+],
+[
 "ملف Excel",
 "Excel file"
 ],

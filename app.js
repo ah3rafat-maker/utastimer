@@ -909,6 +909,41 @@ function bindFullscreenButton(){
   updateFullscreenButtons();
 }
 
+// ملء الشاشة تلقائيًا عند فتح القاعة. المتصفح لا يسمح بذلك إلا مع لمسة من المستخدم؛
+// فإن رفض (أو أُعيد فتح القاعة بعد تحديث الصفحة) تُستخدم أول لمسة تالية مرة واحدة فقط، ولا يُفرض بعد خروج المستخدم بنفسه.
+let autoFullscreenArmed = false;
+async function enterAutoFullscreen(){
+  if (document.fullscreenElement) return true;
+  if (!document.documentElement.requestFullscreen) return false;
+  try { await document.documentElement.requestFullscreen(); updateFullscreenButtons(); return true; }
+  catch { return false; }
+}
+function onAutoFullscreenTouch(event){
+  if (event.target.closest?.(".fullscreen-btn,#homeBtn,#topHomeBtn,.settings-link")) { disarmAutoFullscreen(); return; }
+  disarmAutoFullscreen();
+  if (currentHall) enterAutoFullscreen();
+}
+function armAutoFullscreen(){
+  if (autoFullscreenArmed || document.fullscreenElement) return;
+  autoFullscreenArmed = true;
+  document.addEventListener("click", onAutoFullscreenTouch, true);
+}
+function disarmAutoFullscreen(){
+  autoFullscreenArmed = false;
+  document.removeEventListener("click", onAutoFullscreenTouch, true);
+}
+async function openHallFullscreen(hall){
+  const wasFull = !!document.fullscreenElement;
+  const entering = enterAutoFullscreen();   // قبل أي انتظار حتى لا تنتهي صلاحية اللمسة
+  await renderHall(hall);
+  const entered = await entering;
+  if (currentHall !== hall) {               // القاعة مفتوحة على جهاز آخر أو لا امتحان لها
+    if (entered && !wasFull && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    return;
+  }
+  if (!entered) armAutoFullscreen();
+}
+
 function getExamSeason(date = new Date()){
   const y = date.getFullYear();
   const m = date.getMonth() + 1;
@@ -1858,7 +1893,7 @@ function renderAttendanceModalRows(){
   if (!box) return;
   const rows = activePeriodExams.map(e => `<tr data-exam-key="${escapeHtml(sectionExamKey(e))}">
     <td>${dataHtml(e.courseName)}</td><td>${escapeHtml(e.courseCode)}</td><td>${escapeHtml(getSectionTypeLabel(e.section))}</td>
-    <td><input type="number" min="0" max="${escapeHtml(e.students)}" step="1" value="0" data-absence-input="1" data-max-students="${escapeHtml(e.students)}" /></td>
+    <td><div class="absence-stepper"><button type="button" class="absence-step" data-absence-step="-1" aria-label="نقصان" disabled>−</button><input type="number" inputmode="numeric" min="0" max="${escapeHtml(e.students)}" step="1" value="0" data-absence-input="1" data-max-students="${escapeHtml(e.students)}" /><button type="button" class="absence-step" data-absence-step="1" aria-label="زيادة"${Number(e.students) > 0 ? "" : " disabled"}>+</button></div></td>
   </tr>`).join("");
   box.innerHTML = `<table class="attendance-table"><thead><tr><th>اسم المقرر</th><th>كود المقرر</th><th>الشعبة</th><th>عدد الغياب</th></tr></thead><tbody>${rows}</tbody></table>`;
   attendanceSubmitInProgress = false;
@@ -1969,6 +2004,25 @@ async function submitAttendanceReport(){
 }
 function initAttendanceModal(){
   document.getElementById("attendanceSubmitBtn")?.addEventListener("click", submitAttendanceReport);
+  const box = document.getElementById("attendanceRows");
+  if (!box) return;
+  // زرّا الزيادة والنقصان: شاشات القاعات اللمسية لا تعرض أسهم حقل الأرقام.
+  const syncStepper = stepper => {
+    const input = stepper.querySelector("[data-absence-input]");
+    const max = Number(input.dataset.maxStudents) || 0, n = Math.floor(Number(input.value) || 0);
+    stepper.querySelector('[data-absence-step="-1"]').disabled = n <= 0;
+    stepper.querySelector('[data-absence-step="1"]').disabled = n >= max;
+  };
+  box.addEventListener("click", e => {
+    const btn = e.target.closest("[data-absence-step]"); if (!btn) return;
+    const stepper = btn.closest(".absence-stepper"), input = stepper.querySelector("[data-absence-input]");
+    const max = Number(input.dataset.maxStudents) || 0;
+    const n = Math.floor(Number(input.value) || 0) + Number(btn.dataset.absenceStep);
+    input.value = String(Math.min(max, Math.max(0, n)));
+    syncStepper(stepper);
+  });
+  box.addEventListener("input", e => { const st = e.target.closest(".absence-stepper"); if (st) syncStepper(st); });
+  box.addEventListener("focusin", e => { if (e.target.matches("[data-absence-input]")) e.target.select(); });   // الكتابة تستبدل الصفر مباشرة
 }
 function openEarlyFinishModal(){
   if (!currentHall || !currentPeriod || !activePeriodExams.length) return;
@@ -2757,7 +2811,7 @@ function populateHalls(restoreLastHall = true){
   setup?.classList.remove("hidden");
   const previous = restoreLastHall ? (select.value || localStorage.getItem(STORE_KEYS.lastHall) || "") : "";
   select.innerHTML = `<option value="">اختر القاعة</option>` + halls.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join("");
-  if (previous && halls.includes(previous)) { select.value = previous; renderHall(previous); }
+  if (previous && halls.includes(previous)) { select.value = previous; renderHall(previous).then(() => { if (currentHall) armAutoFullscreen(); }); }
   const note = document.getElementById("setupNote");
   if (note) note.textContent = "تظهر القاعات التي لديها اختبار حالي أو يبدأ خلال 15 دقيقة فقط.";
 }
@@ -2777,7 +2831,7 @@ function initDisplay(){
     return;
   }
   populateHalls();
-  document.getElementById("hallSelect")?.addEventListener("change", e => { unlockAudio(); if(e.target.value) renderHall(e.target.value); });
+  document.getElementById("hallSelect")?.addEventListener("change", e => { unlockAudio(); if(e.target.value) openHallFullscreen(e.target.value); });
   document.getElementById("homeBtn")?.addEventListener("click", handleHomeRequest);
   document.getElementById("topHomeBtn")?.addEventListener("click", handleHomeRequest);
   document.addEventListener("click", (event) => {
