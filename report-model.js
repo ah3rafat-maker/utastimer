@@ -25,7 +25,7 @@
       sections: { summary: 1, support: 1, early: 1, committeeNotes: 1, notes: 1, method: 1 } },
     examStatus: { label: 'تقرير حالة الاختبارات', hint: 'الاختبارات المكتملة والجارية والمتبقية بمقرراتها وقاعاتها', orientation: 'portrait',
       sections: { summary: 1, examsCompleted: 1, examsRunning: 1, examsUpcoming: 1, method: 1 } },
-    committee: { label: 'تقرير ملاحظات لجنة دعم ومراقبة الامتحانات', hint: 'بنود الملاحظات حسب اليوم والفترة مع اسم من أعدّها', orientation: 'portrait',
+    committee: { label: 'تقرير ملاحظات لجنة دعم ومراقبة الامتحانات', hint: 'بنود الملاحظات حسب اليوم والفترة مع الجهة المعنية', orientation: 'portrait',
       sections: { committeeNotes: 1, method: 1 } },
     full: { label: 'التقرير الشامل', hint: 'كل الأقسام', orientation: 'landscape',
       sections: { summary: 1, absence: 1, charts: 1, byDay: 1, byDayPeriod: 1, byPeriod: 1, byHall: 1, byCourse: 1, examsCompleted: 1, examsRunning: 1, examsUpcoming: 1, schedule: 1, absenceDetails: 1, missing: 1, support: 1, early: 1, committeeNotes: 1, notes: 1, method: 1 } }
@@ -100,6 +100,7 @@
     else if (f.scope === 'week' && f.week) parts.push(Lf('الأسبوع {}', f.week) + (range && range.from ? ' ' + Lf('(من {} إلى {})', S.fmtDate(range.from), S.fmtDate(range.to)) : ''));
     else if (f.scope === 'range' && (f.from || f.to)) parts.push(Lf('الفترة من {} إلى {}', f.from ? S.fmtDate(f.from) : tt('بداية الامتحانات'), f.to ? S.fmtDate(f.to) : tt('نهايتها')));
     else parts.push(tt('جميع أيام الامتحانات'));
+    if (f.dept && S.DEPT_FILTERS[f.dept]) parts.push(Lf('القسم: {}', tt(S.DEPT_FILTERS[f.dept])));
     if (f.period) parts.push(Lf('الفترة {}', f.period));
     if (f.hall) parts.push(Lf('القاعة {}', f.hall));
     if (f.course) parts.push(en ? `Course “${f.course}”` : `المقرر «${f.course}»`);
@@ -238,7 +239,7 @@
     T_.push(table('supportByType', 'الاستدعاءات حسب النوع', '', [
       col('type', 'نوع الاستدعاء'), col('count', 'العدد', 'int', { total: 'sum' }), col('acked', 'تم الاطلاع', 'int', { total: 'sum' }), col('avgResponseSec', 'متوسط الاستجابة', 'dur')
     ], computed.callsByType, { section: 'support' }));
-    T_.push(table('supportCalls', 'سجل الاستدعاءات', '', [
+    T_.push(table('supportCalls', 'سجل الاستدعاءات', computed.dept ? 'استدعاءات القاعات التي بها امتحان للقسم.' : '', [
       col('date', 'التاريخ', 'date'), col('time', 'الوقت', 'time', { ltr: true }), col('hall', 'القاعة'), col('type', 'النوع'),
       col('detail', 'التفاصيل', 'text', { wide: true }), col('ackText', 'الحالة', 'text', { align: 'center' }), col('responseSec', 'زمن الاستجابة', 'dur')
     ], computed.calls.map(c => Object.assign({}, c, { detail: [c.courseName, c.teacherReason || c.message].filter(Boolean).join(' — '), ackText: c.acknowledged ? 'تم الاطلاع' : 'بانتظار الاطلاع' })), { section: 'support' }));
@@ -249,10 +250,10 @@
     T_.push(table('committeeNotesByType', 'ملخص ملاحظات اللجنة حسب النوع', '', [
       col('type', 'نوع البند'), col('count', 'العدد', 'int', { total: 'sum' })
     ], S.notesByType(cNotes), { section: 'committeeNotes' }));
-    T_.push(table('committeeNotes', 'ملاحظات لجنة دعم ومراقبة الامتحانات', 'مرتبة حسب اليوم ثم الفترة، مع اسم من أعدّ كل بند.', [
+    T_.push(table('committeeNotes', 'ملاحظات لجنة دعم ومراقبة الامتحانات', 'مرتبة حسب اليوم ثم الفترة، مع الجهة المعنية بكل بند.', [
       col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('hall', 'القاعة'),
-      col('typeLabel', 'نوع البند'), col('details', 'التفاصيل', 'text', { wide: true }), col('authorName', 'أعدّه')
-    ], cNotes.map(n => Object.assign({}, n, { hall: n.hall || 'الفترة كلها', details: n.details || '—' })), { section: 'committeeNotes' }));
+      col('typeLabel', 'نوع البند'), col('details', 'التفاصيل', 'text', { wide: true }), col('entityLabel', 'الجهة المعنية')
+    ], cNotes.map(n => Object.assign({}, n, { hall: n.hall || 'الفترة كلها', details: n.details || '—', entityLabel: n.entityLabel || '—' })), { section: 'committeeNotes' }));
 
     if (!A) for (let i = T_.length - 1; i >= 0; i--) if (M.ABSENCE_ONLY_SECTIONS.includes(T_[i].id)) T_.splice(i, 1);
     T_.forEach(t => { if (!t.section) t.section = t.id; });

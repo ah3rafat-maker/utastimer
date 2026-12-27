@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=93" />
-  <link rel="stylesheet" href="stats.css?v=93" />
-  <script src="i18n-en.js?v=93"></script>
-  <script src="i18n.js?v=93"></script>
-  <link rel="stylesheet" href="admin.css?v=93" />
-  <link rel="stylesheet" href="lang-en.css?v=93" />
+  <link rel="stylesheet" href="style.css?v=95" />
+  <link rel="stylesheet" href="stats.css?v=95" />
+  <script src="i18n-en.js?v=95"></script>
+  <script src="i18n.js?v=95"></script>
+  <link rel="stylesheet" href="admin.css?v=95" />
+  <link rel="stylesheet" href="lang-en.css?v=95" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -192,6 +192,20 @@
               <p id="manualExamStatus" class="soft-note"></p>
             </section>
 
+            <section id="courseDeptCard" class="admin-card settings-card compact-card">
+              <h2>مقررات الأقسام</h2>
+              <div class="settings-form-grid two-cols">
+                <label>القسم<select id="cdDept"></select></label>
+                <label class="file-picker-label">جمع المقررات من ملفات Excel<input id="cdFiles" type="file" accept=".xlsx,.xls" multiple /></label>
+                <label>رمز المقرر<input id="cdCode" type="text" dir="ltr" maxlength="20" autocomplete="off" /></label>
+                <label>اسم المقرر<input id="cdName" type="text" maxlength="120" autocomplete="off" /></label>
+              </div>
+              <div class="actions-row"><button id="cdAddBtn" class="primary-btn" type="button">إضافة مقرر إلى القسم</button></div>
+              <p id="cdStatus" class="soft-note" role="status" aria-live="polite"></p>
+              <div id="cdUnassigned"></div>
+              <div id="cdList"></div>
+            </section>
+
             <section class="admin-card settings-card compact-card">
               <h2>تحديث أعداد الطلبة</h2>
               <p class="soft-note">ارفع ملف Excel الصادر من النظام، ثم اعرض الفروقات قبل اعتماد التحديث. سيتم تجميع الأوراق المتعددة للشعبة الواحدة تلقائيًا عند التحليل.</p>
@@ -273,13 +287,16 @@
           <section class="settings-section" data-settings-section="committee-notes" data-perm="notesAny">
             <section id="noteFormCard" class="admin-card settings-card compact-card">
               <h2>ملاحظات لجنة دعم ومراقبة الامتحانات</h2>
-              <p class="soft-note">اختر اليوم والفترة ثم أضف بنود ملاحظاتك. تظهر الملاحظات في التقارير باسم من أعدّها.</p>
               <div class="settings-form-grid two-cols">
                 <label>اليوم<select id="noteDateSelect"></select></label>
                 <label>الفترة<select id="notePeriodSelect"></select></label>
                 <label>القاعة (اختياري)<select id="noteHallSelect"><option value="">— عامّ للفترة —</option></select></label>
                 <label>نوع البند<select id="noteTypeSelect"></select></label>
               </div>
+              <fieldset class="check-group"><legend>الجهة المعنية</legend><div id="noteEntityChecks"></div></fieldset>
+              <fieldset id="noteDeptWrap" class="check-group hidden"><legend>القسم</legend><div id="noteDeptChecks"></div></fieldset>
+              <fieldset id="noteUnitWrap" class="check-group hidden"><legend>وحدة قسم العلوم</legend><div id="noteUnitChecks"></div></fieldset>
+              <label id="noteEntityOtherWrap" class="note-details-label hidden">حدد الجهة<input id="noteEntityOther" type="text" maxlength="80" autocomplete="off" aria-required="true" /></label>
               <label class="note-details-label">التفاصيل<textarea id="noteDetailsInput" rows="3" maxlength="1000" placeholder="تفاصيل البند (إلزامية عند اختيار «أخرى»)"></textarea></label>
               <div class="actions-row"><button id="addNoteBtn" class="primary-btn" type="button">إضافة بند</button></div>
               <p id="noteStatus" class="soft-note" role="status" aria-live="polite"></p>
@@ -424,7 +441,7 @@
 
   <div id="supportRequestModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="supportRequestTitle">
     <div class="modal-card support-modal-card">
-      <h2 id="supportRequestTitle">استدعاء لجنة دعم المراقبة والامتحانات</h2>
+      <h2 id="supportRequestTitle">استدعاء لجنة دعم ومراقبة الامتحانات</h2>
       <div id="supportRequestContent" class="support-request-content"></div>
       <div class="modal-actions">
         <button id="supportRequestSubmit" class="primary-btn" type="button">استدعاء</button>
@@ -523,15 +540,16 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=93"></script>
+  <script src="firebase-config.js?v=95"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="stats-engine.js?v=93"></script>
-  <script src="report-model.js?v=93"></script>
-  <script src="report-html.js?v=93"></script>
-  <script src="report-paginate.js?v=93"></script>
-  <script src="pdf-writer.js?v=93"></script>
-  <script src="report-xlsx.js?v=93"></script>
-  <script src="stats-ui.js?v=93"></script>
-  <script src="app.js?v=93"></script>
+  <script src="stats-engine.js?v=95"></script>
+  <script src="report-model.js?v=95"></script>
+  <script src="report-html.js?v=95"></script>
+  <script src="report-paginate.js?v=95"></script>
+  <script src="pdf-writer.js?v=95"></script>
+  <script src="report-xlsx.js?v=95"></script>
+  <script src="stats-ui.js?v=95"></script>
+  <script src="course-depts.js?v=95"></script>
+  <script src="app.js?v=95"></script>
 </body>
 </html>

@@ -195,14 +195,40 @@ service cloud.firestore {
       allow update: if canWriteNotes() && resource.data.authorEmail == myEmail()
         && validNote(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['type', 'details', 'hall', 'updatedAtMs'])
+             .hasOnly(['type', 'details', 'hall', 'entities', 'entity', 'dept', 'unit', 'entityOther', 'updatedAtMs'])
         && nearNow(request.resource.data.updatedAtMs, 900000, 900000);
       allow delete: if (canWriteNotes() && resource.data.authorEmail == myEmail()) || isManager();
     }
 
+    // الجهة المعنية: القسم مع الأقسام الأكاديمية فقط، والوحدة مع قسم العلوم فقط، والنص مع «أخرى» فقط (وإلزامي معها).
+    // تبقى اختيارية هنا حتى لا تُرفض الملاحظات القديمة المسجّلة قبل إضافة الحقل.
+    function validNoteEntity(d) {
+      return 'entities' in d ? validNoteEntities(d) : validNoteEntityV94(d);
+    }
+    // جهة أو أكثر: الأقسام والوحدات والجهات الإدارية بمفاتيح ثابتة، ونصّ «حدد الجهة» إلزامي مع other وممنوع بدونه.
+    function validNoteEntities(d) {
+      return d.entities is list && d.entities.size() > 0 && d.entities.size() <= 11
+        && d.entities.hasOnly(['math', 'physics', 'chemistry', 'biology', 'english', 'education', 'prep', 'support', 'admin', 'admission', 'other'])
+        && !('entity' in d) && !('dept' in d) && !('unit' in d)
+        && ('other' in d.entities
+              ? (okStr(d.get('entityOther', ''), 80) && d.get('entityOther', '').size() > 0)
+              : !('entityOther' in d));
+    }
+    function validNoteEntityV94(d) {
+      return d.get('entity', '') in ['', 'academic', 'admin', 'admission', 'other']
+        && (d.get('entity', '') == 'academic'
+              ? d.get('dept', '') in ['math', 'science', 'english', 'education']
+              : !('dept' in d))
+        && (!('unit' in d) || (d.get('dept', '') == 'science' && d.unit in ['physics', 'chemistry', 'biology']))
+        && (d.get('entity', '') == 'other'
+              ? (okStr(d.get('entityOther', ''), 80) && d.get('entityOther', '').size() > 0)
+              : !('entityOther' in d));
+    }
+
     function validNote(d) {
       return d.keys().hasOnly(['date', 'periodKey', 'hall', 'type', 'details', 'authorEmail',
-                               'authorName', 'createdAtMs', 'updatedAtMs'])
+                               'authorName', 'createdAtMs', 'updatedAtMs', 'entities', 'entity', 'dept', 'unit', 'entityOther'])
+        && validNoteEntity(d)
         && d.keys().hasAll(['date', 'periodKey', 'type', 'details', 'authorEmail', 'authorName', 'createdAtMs'])
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && okStr(d.periodKey, 24) && d.periodKey.size() > 0

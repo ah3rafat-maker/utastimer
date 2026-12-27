@@ -1433,7 +1433,7 @@ window.UTASI18N_EN = [
 "Do you want to end the exam for course ({} - {}) section {}?"
 ],
 [
-"هل تريد استدعاء لجنة دعم المراقبة والامتحانات؟",
+"هل تريد استدعاء لجنة دعم ومراقبة الامتحانات؟",
 "Do you want to call the exam support and proctoring committee?"
 ],
 [
@@ -1507,6 +1507,266 @@ window.UTASI18N_EN = [
 [
 "يوجد غياب عدد {} طالب في مقرر ({} - {}) شعبة {}",
 "{} students absent in course ({} - {}) section {}"
+],
+[
+"الجهة المعنية",
+"Concerned entity"
+],
+[
+"اختر الجهة",
+"Select the entity"
+],
+[
+"اختر القسم",
+"Select the department"
+],
+[
+"— كل القسم —",
+"— Whole department —"
+],
+[
+"القسم",
+"Department"
+],
+[
+"الوحدة (اختياري)",
+"Unit (optional)"
+],
+[
+"حدد الجهة",
+"Specify the entity"
+],
+[
+"الأقسام الأكاديمية",
+"Academic departments"
+],
+[
+"الشئون الإدارية",
+"Administrative affairs"
+],
+[
+"مركز القبول والتسجيل",
+"Admission and Registration Centre"
+],
+[
+"الرياضيات",
+"Mathematics"
+],
+[
+"العلوم",
+"Science"
+],
+[
+"اللغة الإنجليزية",
+"English Language"
+],
+[
+"الدراسات التربوية",
+"Educational Studies"
+],
+[
+"الفيزياء",
+"Physics"
+],
+[
+"الكيمياء",
+"Chemistry"
+],
+[
+"الأحياء",
+"Biology"
+],
+[
+"قسم الرياضيات",
+"Mathematics Department"
+],
+[
+"قسم العلوم",
+"Science Department"
+],
+[
+"قسم اللغة الإنجليزية",
+"English Language Department"
+],
+[
+"قسم الدراسات التربوية",
+"Educational Studies Department"
+],
+[
+"قسم العلوم - الفيزياء",
+"Science Department - Physics"
+],
+[
+"قسم العلوم - الكيمياء",
+"Science Department - Chemistry"
+],
+[
+"قسم العلوم - الأحياء",
+"Science Department - Biology"
+],
+[
+"لا توجد أيام امتحانات سابقة أو جارية",
+"No past or current exam days"
+],
+[
+"اختر الجهة المعنية.",
+"Select the concerned entity."
+],
+[
+"اختر القسم.",
+"Select the department."
+],
+[
+"حدد الجهة عند اختيار «أخرى».",
+"Specify the entity when choosing “Other”."
+],
+[
+"وضع التعديل: يمكن تغيير النوع والقاعة والجهة المعنية والتفاصيل.",
+"Edit mode: you can change the type, hall, concerned entity and details."
+],
+[
+"مرتبة حسب اليوم ثم الفترة، مع الجهة المعنية بكل بند.",
+"Sorted by day then period, with the entity concerned by each item."
+],
+[
+"بنود الملاحظات حسب اليوم والفترة مع الجهة المعنية",
+"Note items by day and period with the concerned entity"
+],
+[
+"حذف الامتحان",
+"Delete exam"
+],
+[
+"حذف امتحان",
+"Delete exam"
+],
+[
+"تم حذف الامتحان.",
+"The exam was deleted."
+],
+[
+"لم يُحذف الامتحان.",
+"The exam was not deleted."
+],
+[
+"حذف امتحان «{}» ({}) شعبة {}، يوم {} الفترة {}، القاعة {}؟ لا يمكن التراجع.",
+"Delete the exam “{}” ({}) section {}, on {} period {}, hall {}? This cannot be undone."
+],
+[
+"تغيّر هذا السجل من جهاز آخر، فأُعيد عرض السجلات. راجعها ثم أعد المحاولة.",
+"This record was changed on another device, so the records were reloaded. Review them and try again."
+],
+[
+"وحدة قسم العلوم",
+"Science Department unit"
+],
+[
+"اختر وحدة قسم العلوم.",
+"Select the Science Department unit."
+],
+[
+"الدراسات التحضيرية",
+"Preparatory Studies"
+],
+[
+"المتطلبات المساندة",
+"Supporting Requirements"
+],
+[
+"العلوم - الفيزياء",
+"Science - Physics"
+],
+[
+"العلوم - الكيمياء",
+"Science - Chemistry"
+],
+[
+"العلوم - الأحياء",
+"Science - Biology"
+],
+[
+"القسم: {}",
+"Department: {}"
+],
+[
+"استدعاءات القاعات التي بها امتحان للقسم.",
+"Calls from halls where the department has an exam."
+],
+[
+"مقررات في الجدول غير مدرجة في أي قسم ({}): {}",
+"Scheduled courses not assigned to any department ({}): {}"
+],
+[
+"مقررات الأقسام",
+"Department courses"
+],
+[
+"جمع المقررات من ملفات Excel",
+"Collect courses from Excel files"
+],
+[
+"إضافة مقرر إلى القسم",
+"Add course to department"
+],
+[
+"مقررات في جدول الامتحانات بلا قسم ({})",
+"Courses in the exam schedule without a department ({})"
+],
+[
+"إضافة المحدد إلى القسم",
+"Add selected to department"
+],
+[
+"مقررات القسم ({})، لها امتحان في الجدول: {}",
+"Department courses ({}), with an exam in the schedule: {}"
+],
+[
+"الامتحان",
+"Exam"
+],
+[
+"إزالة",
+"Remove"
+],
+[
+"لم أجد مقررات في: {}",
+"No courses found in: {}"
+],
+[
+"كل المقررات ({}) مدرجة في القسم من قبل.",
+"All courses ({}) are already in the department."
+],
+[
+"إضافة {} مقررًا إلى قسم «{}»؟ ({})",
+"Add {} courses to “{}”? ({})"
+],
+[
+"تمت إضافة {} مقررًا.",
+"{} courses added."
+],
+[
+"تمت إضافة {}.",
+"{} added."
+],
+[
+"تمت إزالة {}.",
+"{} removed."
+],
+[
+"إزالة {} من قسم «{}»؟",
+"Remove {} from “{}”?"
+],
+[
+"اكتب رمز المقرر صحيحًا، مثل EDMA1101.",
+"Enter a valid course code, such as EDMA1101."
+],
+[
+"المقرر مدرج في القسم من قبل.",
+"The course is already in the department."
+],
+[
+"حدد مقررًا واحدًا على الأقل.",
+"Select at least one course."
 ],
 [
 "— عامّ للفترة —",
@@ -1645,7 +1905,7 @@ window.UTASI18N_EN = [
 "Call the support committee"
 ],
 [
-"استدعاء لجنة دعم المراقبة والامتحانات",
+"استدعاء لجنة دعم ومراقبة الامتحانات",
 "Call the exam support and proctoring committee"
 ],
 [

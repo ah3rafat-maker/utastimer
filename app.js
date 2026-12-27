@@ -1392,9 +1392,10 @@ function setSupportRequestContentStep(step, data={}){
   if (!box || !submit) return;
   currentSupportDraft = { ...(currentSupportDraft || {}), ...data };
   submit.classList.add("hidden");
+  box.dataset.step = step;
   if (step === "confirm") {
-    box.innerHTML = `<p class="support-question">هل تريد استدعاء لجنة دعم المراقبة والامتحانات؟</p>
-      <div class="support-options-grid"><button data-step="types" class="secondary-btn" type="button">نعم</button><button data-close="1" class="secondary-btn" type="button">لا</button></div>`;
+    box.innerHTML = `<p class="support-question">هل تريد استدعاء لجنة دعم ومراقبة الامتحانات؟</p>
+      <div class="support-options-grid"><button data-step="types" class="primary-btn" type="button">نعم</button><button data-close="1" class="secondary-btn" type="button">لا</button></div>`;
   } else if (step === "types") {
     box.innerHTML = `<div class="support-options-grid support-types">
       <button data-type="حالة غش" class="secondary-btn" type="button">حالة غش</button>
@@ -1405,7 +1406,7 @@ function setSupportRequestContentStep(step, data={}){
     </div>`;
   } else if (step === "course") {
     const courses = groupCourses(activePeriodExams);
-    box.innerHTML = `<p class="support-question">اختر المقرر المطلوب استدعاء مدرسه</p><div class="support-options-grid">${courses.map(c => `<button class="secondary-btn" data-course-code="${escapeHtml(c.courseCode)}" data-course-name="${escapeHtml(c.courseName)}" type="button">${dataHtml(c.courseName)}<br><small>${escapeHtml(c.courseCode)}</small></button>`).join("")}</div>`;
+    box.innerHTML = `<p class="support-question">اختر المقرر المطلوب استدعاء مدرسه</p><div class="support-options-grid">${courses.map(c => `<button class="secondary-btn" data-course-code="${escapeHtml(c.courseCode)}" data-course-name="${escapeHtml(c.courseName)}" type="button"><span>${dataHtml(c.courseName)}</span><small dir="ltr">${escapeHtml(c.courseCode)}</small></button>`).join("")}</div>`;
   } else if (step === "teacherReason") {
     box.innerHTML = `<p class="support-question">اختر سبب استدعاء مدرس المقرر</p><div class="support-options-grid"><button data-teacher-reason="التعرف على طالب" class="secondary-btn" type="button">التعرف على طالب</button><button data-teacher-reason="استفسار متعلق بالامتحان" class="secondary-btn" type="button">استفسار متعلق بالامتحان</button></div>`;
   } else if (step === "gender") {
@@ -3586,6 +3587,7 @@ function initAdmin(){
   document.getElementById("excelFile")?.addEventListener("change", handleExcelUpload);
   document.getElementById("replaceDataBtn")?.addEventListener("click", replaceCurrentData);
   initEditTools();
+  initCourseDepts();
   initManualExamForm();
   initStaffManagement();
   initPasswordChange();
@@ -4147,13 +4149,13 @@ function localTodayISO(){ const n = new Date(); return `${n.getFullYear()}-${pad
 function fillNoteDateOptions(){
   const sel = document.getElementById("noteDateSelect");
   if (!sel) return;
-  const dates = noteDatesFromSchedule();
-  const keep = sel.value;
-  sel.innerHTML = dates.length ? dates.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(formatNoteDate(d))}</option>`).join("") : '<option value="">لا توجد أيام في الجدول</option>';
   const today = localTodayISO();
+  const dates = noteDatesFromSchedule().filter(d => d <= today);   // أيام الامتحانات السابقة واليوم الجاري فقط
+  const keep = sel.value;
+  sel.innerHTML = dates.length ? dates.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(formatNoteDate(d))}</option>`).join("") : '<option value="">لا توجد أيام امتحانات سابقة أو جارية</option>';
   if (keep && dates.includes(keep)) sel.value = keep;
   else if (dates.includes(today)) sel.value = today;
-  else sel.value = dates.filter(d => d <= today).pop() || dates[0] || "";
+  else sel.value = dates[dates.length - 1] || "";
   fillNotePeriodOptions();
 }
 function fillNotePeriodOptions(){
@@ -4180,6 +4182,43 @@ function fillNoteHallOptions(){
   sel.innerHTML = '<option value="">— عامّ للفترة —</option>' + halls.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join("");
   if (keep && halls.includes(keep)) sel.value = keep;
 }
+// الجهات المعنية (واحدة أو أكثر): القسم يظهر مع الأقسام الأكاديمية، والوحدة مع العلوم، والنص مع «أخرى»
+const noteChecks = id => [...document.querySelectorAll(`#${id} input:checked`)].map(x => x.value);
+function syncNoteEntityFields(){
+  const ent = noteChecks("noteEntityChecks"), academic = ent.includes("academic");
+  document.getElementById("noteDeptWrap")?.classList.toggle("hidden", !academic);
+  document.getElementById("noteUnitWrap")?.classList.toggle("hidden", !(academic && noteChecks("noteDeptChecks").includes("science")));
+  document.getElementById("noteEntityOtherWrap")?.classList.toggle("hidden", !ent.includes("other"));
+}
+function setNoteEntityFields(n){
+  const S = window.UTASStats, keys = S.noteKeys(n), units = keys.filter(k => S.SCIENCE_UNITS[k]);
+  const depts = keys.filter(k => S.NOTE_DEPTS[k]); if (units.length && !depts.includes("science")) depts.push("science");
+  const ents = keys.filter(k => S.NOTE_ENTITIES[k]); if (depts.length) ents.push("academic");
+  const set = (id, vals) => document.querySelectorAll(`#${id} input`).forEach(x => { x.checked = vals.includes(x.value); });
+  set("noteEntityChecks", ents); set("noteDeptChecks", depts); set("noteUnitChecks", units);
+  const other = document.getElementById("noteEntityOther"); if (other) other.value = (n && n.entityOther) || "";
+  syncNoteEntityFields();
+}
+// يعيد الحقول الصالحة للحفظ فقط، أو رسالة الخطأ
+function readNoteEntity(){
+  const S = window.UTASStats, ents = noteChecks("noteEntityChecks"), keys = [];
+  if (!ents.length) return { error: "اختر الجهة المعنية.", focus: "#noteEntityChecks input" };
+  if (ents.includes("academic")) {
+    const depts = noteChecks("noteDeptChecks");
+    if (!depts.length) return { error: "اختر القسم.", focus: "#noteDeptChecks input" };
+    if (depts.includes("science")) {
+      const units = noteChecks("noteUnitChecks");
+      if (!units.length) return { error: "اختر وحدة قسم العلوم.", focus: "#noteUnitChecks input" };
+      keys.push(...units);
+    }
+    keys.push(...depts.filter(d => d !== "science"));
+  }
+  keys.push(...ents.filter(e => e === "admin" || e === "admission"));
+  if (!ents.includes("other")) return { data: { entities: keys } };
+  const entityOther = sanitizeCell(document.getElementById("noteEntityOther")?.value || "").slice(0, 80);
+  if (!entityOther || !S) return { error: "حدد الجهة عند اختيار «أخرى».", focus: "#noteEntityOther" };
+  return { data: { entities: [...keys, "other"], entityOther } };
+}
 function setNoteStatus(msg, isError){
   const el = document.getElementById("noteStatus");
   if (!el) return;
@@ -4188,6 +4227,7 @@ function setNoteStatus(msg, isError){
 }
 function resetNoteForm(){
   editingNoteId = "";
+  setNoteEntityFields(null);
   const d = document.getElementById("noteDetailsInput"); if (d) d.value = "";
   const btn = document.getElementById("addNoteBtn"); if (btn) btn.textContent = "إضافة بند";
   ["noteDateSelect", "notePeriodSelect"].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
@@ -4199,6 +4239,9 @@ function initNoteForm(){
   if (!typeSel) return;
   noteFormReady = true;
   typeSel.innerHTML = Object.entries(NOTE_TYPES).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join("");
+  const fillChecks = (id, map) => { const el = document.getElementById(id); if (el) { el.innerHTML = Object.entries(map).map(([k, v]) => `<label class="check-chip"><input type="checkbox" value="${k}"><span>${escapeHtml(v)}</span></label>`).join(""); el.addEventListener("change", syncNoteEntityFields); } };
+  fillChecks("noteEntityChecks", window.UTASStats.NOTE_ENTITIES); fillChecks("noteDeptChecks", window.UTASStats.NOTE_DEPTS); fillChecks("noteUnitChecks", window.UTASStats.SCIENCE_UNITS);
+  syncNoteEntityFields();
   document.getElementById("noteDateSelect")?.addEventListener("change", fillNotePeriodOptions);
   document.getElementById("notePeriodSelect")?.addEventListener("change", fillNoteHallOptions);
   document.getElementById("addNoteBtn")?.addEventListener("click", saveNote);
@@ -4218,15 +4261,18 @@ async function saveNote(){
   if (!NOTE_TYPES[type]) return setNoteStatus("اختر نوع البند.", true);
   if (type === "other" && !details) return setNoteStatus("اكتب تفاصيل البند عند اختيار «أخرى».", true);
   if (details.length > 1000) return setNoteStatus("التفاصيل أطول من 1000 حرف.", true);
+  const ent = readNoteEntity();
+  if (ent.error) { document.querySelector(ent.focus)?.focus(); return setNoteStatus(ent.error, true); }
   const btn = document.getElementById("addNoteBtn");
   btn.disabled = true;
   try {
     if (editingNoteId) {
       const FV = window.firebase.firestore.FieldValue;
-      await col.doc(editingNoteId).update({ type, details, hall: hall || FV.delete(), updatedAtMs: Date.now() });
+      const entFields = {}; ["entities", "entityOther", "entity", "dept", "unit"].forEach(k => { entFields[k] = ent.data[k] || FV.delete(); });
+      await col.doc(editingNoteId).update({ type, details, hall: hall || FV.delete(), ...entFields, updatedAtMs: Date.now() });
       setNoteStatus("تم حفظ التعديل.");
     } else {
-      const doc = { date, periodKey, type, details, authorEmail: adminUserEmail, authorName: adminName, createdAtMs: Date.now() };
+      const doc = { date, periodKey, type, details, ...ent.data, authorEmail: adminUserEmail, authorName: adminName, createdAtMs: Date.now() };
       if (hall) doc.hall = hall;
       await col.add(doc);
       setNoteStatus("تمت إضافة البند. يمكنك إضافة بند آخر لنفس الفترة.");
@@ -4286,7 +4332,7 @@ function renderNotesList(){
         return `<div class="note-row">
           <span class="note-type t-${escapeHtml(n.type)}">${escapeHtml(NOTE_TYPES[n.type] || n.type)}</span>
           <div class="note-body">${n.details ? escapeHtml(n.details).replace(/\n/g, "<br>") : '<em>—</em>'}
-            <span class="note-meta">${n.hall ? "القاعة: " + escapeHtml(n.hall) + " · " : ""}أعدّه: ${dataHtml(n.authorName || n.authorEmail || "")}</span></div>
+            <span class="note-meta">${n.hall ? "القاعة: " + escapeHtml(n.hall) + " · " : ""}${window.UTASStats.noteEntityLabel(n) ? `<span>${dataHtml(window.UTASStats.noteEntityLabel(n))}</span> · ` : ""}أعدّه: ${dataHtml(n.authorName || n.authorEmail || "")}</span></div>
           <div class="note-actions">${mine ? `<button type="button" data-note-edit="${escapeHtml(n.id)}">تعديل</button>` : ""}${canDel ? `<button type="button" class="danger-btn" data-note-del="${escapeHtml(n.id)}">حذف</button>` : ""}</div>
         </div>`;
       }).join("")}`).join("")}</div>`;
@@ -4307,6 +4353,7 @@ function beginNoteEdit(id){
   if (hallSel) { if (n.hall && ![...hallSel.options].some(o => o.value === n.hall)) hallSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.hall)}">${dataHtml(n.hall)}</option>`); hallSel.value = n.hall || ""; }
   document.getElementById("noteTypeSelect").value = n.type;
   document.getElementById("noteDetailsInput").value = n.details || "";
+  setNoteEntityFields(n);
   if (dateSel) dateSel.disabled = true;
   if (perSel) perSel.disabled = true;
   const btn = document.getElementById("addNoteBtn");
@@ -4315,7 +4362,7 @@ function beginNoteEdit(id){
     btn.insertAdjacentHTML("afterend", '<button id="cancelNoteEditBtn" class="secondary-btn" type="button">إلغاء التعديل</button>');
     document.getElementById("cancelNoteEditBtn").addEventListener("click", () => { resetNoteForm(); setNoteStatus(""); });
   }
-  setNoteStatus("وضع التعديل: يمكن تغيير النوع والقاعة والتفاصيل.");
+  setNoteStatus("وضع التعديل: يمكن تغيير النوع والقاعة والجهة المعنية والتفاصيل.");
   document.getElementById("noteDetailsInput").focus();
 }
 async function deleteNote(id){
@@ -4326,6 +4373,116 @@ async function deleteNote(id){
   if (!ok) return;
   try { await col.doc(id).delete(); if (editingNoteId === id) resetNoteForm(); setNoteStatus("تم حذف البند."); }
   catch (err) { console.error(err); setNoteStatus("تعذر حذف البند.", true); }
+}
+
+// ---------------------------------------------------------------- مقررات الأقسام
+// { رمز المقرر: { n: الاسم, d: [أقسام] } } محفوظة نصًّا في settings/config، والقائمة الابتدائية من course-depts.js
+let courseDeptsMemo = { src: null, map: {} };
+function getCourseDepts(){
+  const src = (cloudSettingsCache && typeof cloudSettingsCache.courseDeptsJson === "string" && cloudSettingsCache.courseDeptsJson) || "";
+  if (courseDeptsMemo.src === src) return courseDeptsMemo.map;
+  let map = null;
+  if (src) { try { map = JSON.parse(src); } catch (err) { console.error(err); } }
+  if (!map || typeof map !== "object" || Array.isArray(map)) map = window.UTAS_COURSE_DEPTS || {};
+  courseDeptsMemo = { src, map };
+  return map;
+}
+async function updateCourseDepts(change){
+  if (!requireCloudForSharedSave()) return false;
+  const map = JSON.parse(JSON.stringify(getCourseDepts())), before = cloudSettingsCache && cloudSettingsCache.courseDeptsJson;
+  change(map);
+  const ok = await saveCloudSettings({ courseDeptsJson: JSON.stringify(map) });
+  if (!ok && cloudSettingsCache) { if (before === undefined) delete cloudSettingsCache.courseDeptsJson; else cloudSettingsCache.courseDeptsJson = before; }
+  renderCourseDepts();
+  return ok;
+}
+function putCourse(map, code, name, dept){
+  const e = map[code] || (map[code] = { n: "", d: [] });
+  if (name && !e.n) e.n = name;
+  if (e.d.includes(dept)) return false;
+  e.d.push(dept); return true;
+}
+const COURSE_CODE_RE = /^[A-Z]{2,8}\d{2,6}[A-Z]?$/;
+// يستخرج المقررات (بلا شعب) من سطر «Course : CODE - Name» أو «Course Name :»، أو من عمودي رمز المقرر واسمه. لا يُقرأ شيء من بيانات الطلبة.
+function extractCoursesFromWorkbook(wb){
+  const S = window.UTASStats, found = new Map();
+  const add = (c, n) => { const k = S.courseKey(c); if (!COURSE_CODE_RE.test(k)) return false; const name = sanitizeCell(n).replace(/\s+/g, " ").slice(0, 120); if (!found.get(k)) found.set(k, name); return true; };
+  wb.SheetNames.forEach(sn => {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: "", raw: false, blankrows: false });
+    let cols = null, hit = false;
+    rows.forEach(r => {
+      const line = r.map(clean).filter(Boolean).join(" ");
+      const m = line.match(/^(?:Course(?: Name| Code| Title)?|رمز المقرر|اسم المقرر|المقرر)\s*:\s*([A-Za-z]{2,8}[\s-]?\d{2,6}[A-Za-z]?)\s*(?:[-–:]\s*(.*))?$/i);
+      if (m) { hit = add(m[1], m[2] || "") || hit; return; }
+      const hs = r.map(x => clean(x).toLowerCase()), ci = hs.findIndex(h => ["رمز المقرر", "كود المقرر", "course code", "course no", "code"].includes(h));
+      if (ci >= 0) { cols = { ci, ni: hs.findIndex(h => ["اسم المقرر", "course name", "course title"].includes(h)) }; return; }
+      if (cols && r[cols.ci]) hit = add(r[cols.ci], cols.ni >= 0 ? r[cols.ni] : "") || hit;
+    });
+    if (!hit) { const m = clean(sn).match(/^([A-Za-z]{2,8}\s?\d{3,6}[A-Za-z]?)\s*(?:[-_( ]|$)/); if (m) add(m[1], ""); }
+  });
+  return found;
+}
+function setCourseDeptStatus(t, isError){ const el = document.getElementById("cdStatus"); if (el) { el.textContent = t || ""; el.style.color = isError ? "#B42318" : ""; } }
+async function importCourseDeptFiles(){
+  const input = document.getElementById("cdFiles"), files = [...(input?.files || [])], dept = document.getElementById("cdDept")?.value || "";
+  if (!files.length) return;
+  const S = window.UTASStats, all = new Map(), bad = [];
+  for (const f of files) {
+    try {
+      if (validateExcelFile(f)) { bad.push(f.name); continue; }
+      const got = extractCoursesFromWorkbook(XLSX.read(new Uint8Array(await f.arrayBuffer()), { ...XLSX_SAFE_READ_OPTS, sheetRows: 0 }));
+      if (!got.size) bad.push(f.name); got.forEach((n, c) => { if (!all.get(c)) all.set(c, n); });
+    } catch (err) { console.error(err); bad.push(f.name); }
+  }
+  input.value = "";
+  if (bad.length) return setCourseDeptStatus(`لم أجد مقررات في: ${bad.join("، ")}`, true);
+  const fresh = [...all.keys()].filter(c => !S.courseDeptKeys(getCourseDepts(), c).includes(dept));
+  if (!fresh.length) return setCourseDeptStatus(`كل المقررات (${all.size}) مدرجة في القسم من قبل.`);
+  if (!await showConfirmModal(`إضافة ${fresh.length} مقررًا إلى قسم «${S.DEPTS[dept]}»؟ (${fresh.slice(0, 8).join("، ")}${fresh.length > 8 ? "…" : ""})`, "مقررات الأقسام", { yesText: "إضافة", noText: "إلغاء" })) return;
+  if (await updateCourseDepts(map => fresh.forEach(c => putCourse(map, c, all.get(c), dept)))) { setCourseDeptStatus(`تمت إضافة ${fresh.length} مقررًا.`); logAdminOperation("مقررات الأقسام", `إضافة ${fresh.length} مقررًا إلى ${S.DEPTS[dept]}`); }
+}
+async function addCourseToDept(){
+  const S = window.UTASStats, dept = document.getElementById("cdDept").value, codeEl = document.getElementById("cdCode"), nameEl = document.getElementById("cdName");
+  const code = S.courseKey(sanitizeCell(codeEl.value)), exam = getAllNormalizedExams().find(e => S.courseKey(e.courseCode) === code), name = sanitizeCell(nameEl.value) || (exam && exam.courseName) || "";
+  if (!COURSE_CODE_RE.test(code)) { codeEl.focus(); return setCourseDeptStatus("اكتب رمز المقرر صحيحًا، مثل EDMA1101.", true); }
+  if (S.courseDeptKeys(getCourseDepts(), code).includes(dept)) return setCourseDeptStatus("المقرر مدرج في القسم من قبل.", true);
+  if (await updateCourseDepts(map => { putCourse(map, code, name, dept); })) { codeEl.value = nameEl.value = ""; setCourseDeptStatus(`تمت إضافة ${code}.`); logAdminOperation("مقررات الأقسام", `إضافة ${code} إلى ${S.DEPTS[dept]}`); }
+}
+async function removeCourseFromDept(code, dept){
+  const S = window.UTASStats;
+  if (!await showConfirmModal(`إزالة ${code} من قسم «${S.DEPTS[dept]}»؟`, "مقررات الأقسام", { yesText: "إزالة", noText: "إلغاء" })) return;
+  if (await updateCourseDepts(map => { const e = map[code]; if (!e) return; e.d = e.d.filter(d => d !== dept); if (!e.d.length) delete map[code]; })) { setCourseDeptStatus(`تمت إزالة ${code}.`); logAdminOperation("مقررات الأقسام", `إزالة ${code} من ${S.DEPTS[dept]}`); }
+}
+async function assignCheckedCourses(){
+  const S = window.UTASStats, dept = document.getElementById("cdDept").value, codes = [...document.querySelectorAll("#cdUnassigned input:checked")].map(x => x.value);
+  if (!codes.length) return setCourseDeptStatus("حدد مقررًا واحدًا على الأقل.", true);
+  const names = new Map(getAllNormalizedExams().map(e => [S.courseKey(e.courseCode), e.courseName]));
+  if (await updateCourseDepts(map => codes.forEach(c => putCourse(map, c, names.get(c) || "", dept)))) { setCourseDeptStatus(`تمت إضافة ${codes.length} مقررًا.`); logAdminOperation("مقررات الأقسام", `إضافة ${codes.join("، ")} إلى ${S.DEPTS[dept]}`); }
+}
+function renderCourseDepts(){
+  const sel = document.getElementById("cdDept"), list = document.getElementById("cdList"), un = document.getElementById("cdUnassigned"), S = window.UTASStats;
+  if (!sel || !list || !un || !S) return;
+  if (!sel.options.length) sel.innerHTML = Object.entries(S.DEPTS).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join("");
+  const map = getCourseDepts(), dept = sel.value, exams = new Map();
+  getAllNormalizedExams().forEach(e => { const k = S.courseKey(e.courseCode); if (k && !exams.has(k)) exams.set(k, e.courseName); });
+  const none = [...exams].filter(([c]) => !S.courseDeptKeys(map, c).length).sort((a, b) => a[0].localeCompare(b[0]));
+  const picked = new Set([...un.querySelectorAll("input:checked")].map(x => x.value));
+  un.innerHTML = none.length ? `<h3 class="cd-title">مقررات في جدول الامتحانات بلا قسم (${none.length})</h3><div class="cd-chips">${none.map(([c, n]) => `<label class="check-chip"><input type="checkbox" value="${escapeHtml(c)}"${picked.has(c) ? " checked" : ""}><span><bdi dir="ltr">${dataHtml(c)}</bdi> ${dataHtml(n)}</span></label>`).join("")}</div><div class="actions-row"><button type="button" class="secondary-btn" data-cd-all>تحديد الكل</button><button type="button" class="primary-btn" data-cd-assign>إضافة المحدد إلى القسم</button></div>` : "";
+  const mine = Object.keys(map).filter(c => (map[c].d || []).includes(dept)).sort();
+  list.innerHTML = `<h3 class="cd-title">مقررات القسم (${mine.length})، لها امتحان في الجدول: ${mine.filter(c => exams.has(c)).length}</h3>` + (mine.length ? `<div class="support-hall-table-wrap cd-table"><table class="support-hall-table"><thead><tr><th>رمز المقرر</th><th>اسم المقرر</th><th>الامتحان</th><th></th></tr></thead><tbody>${mine.map(c => `<tr><td><bdi dir="ltr">${dataHtml(c)}</bdi></td><td>${dataHtml(map[c].n || exams.get(c) || "—")}</td><td>${exams.has(c) ? "✓" : "—"}</td><td><button type="button" class="danger-btn" data-cd-del="${escapeHtml(c)}">إزالة</button></td></tr>`).join("")}</tbody></table></div>` : "");
+}
+function initCourseDepts(){
+  const card = document.getElementById("courseDeptCard"); if (!card) return;
+  renderCourseDepts();
+  document.getElementById("cdDept").addEventListener("change", () => { setCourseDeptStatus(""); renderCourseDepts(); });
+  document.getElementById("cdFiles").addEventListener("change", importCourseDeptFiles);
+  document.getElementById("cdAddBtn").addEventListener("click", addCourseToDept);
+  card.addEventListener("click", e => {
+    const del = e.target.closest("[data-cd-del]");
+    if (del) removeCourseFromDept(del.getAttribute("data-cd-del"), document.getElementById("cdDept").value);
+    else if (e.target.closest("[data-cd-assign]")) assignCheckedCourses();
+    else if (e.target.closest("[data-cd-all]")) card.querySelectorAll("#cdUnassigned input").forEach(x => { x.checked = true; });
+  });
 }
 
 function getEditableRows(){
@@ -4345,9 +4502,14 @@ function initEditTools(){
 function populateEditDates(){
   const dateSel = document.getElementById("editDateSelect");
   if (!dateSel) return;
+  const hallSel = document.getElementById("editHallSelect");
+  const keepDate = dateSel.value, keepHall = hallSel ? hallSel.value : "";   // تحديث سحابي لا يمسح اختيار المستخدم
   const dates = unique(getEditableRows().map(x => x.exam.date)).sort();
   dateSel.innerHTML = `<option value="">اختر التاريخ</option>` + dates.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
+  if (keepDate && dates.includes(keepDate)) dateSel.value = keepDate;
   populateEditHalls();
+  renderCourseDepts();   // الجدول أو الإعدادات تغيّرت
+  if (hallSel && keepHall && dateSel.value === keepDate && [...hallSel.options].some(o => o.value === keepHall)) hallSel.value = keepHall;
 }
 function populateEditHalls(){
   const dateSel = document.getElementById("editDateSelect");
@@ -4376,7 +4538,7 @@ function renderEditRows(){
   }
   container.innerHTML = rows.map((x, n) => `
     <article class="edit-row-card" data-index="${x.index}">
-      <div class="edit-row-title">سجل ${n + 1}</div>
+      <div class="edit-row-title"><span>سجل ${n + 1}</span><button type="button" class="danger-btn" data-exam-del>حذف الامتحان</button></div>
       <div class="edit-row-grid">
         <label>رمز المقرر<input data-field="رمز المقرر" value="${escapeHtml(x.exam.courseCode)}"></label>
         <label>اسم المقرر<input data-field="اسم المقرر" value="${escapeHtml(x.exam.courseName)}"></label>
@@ -4388,16 +4550,60 @@ function renderEditRows(){
         <label>اليوم<input data-field="اليوم" value="${escapeHtml(x.exam.day)}"></label>
       </div>
     </article>`).join("");
+  [...container.querySelectorAll(".edit-row-card")].forEach((card, i) => {
+    card.examRowJson = JSON.stringify(rows[i].row);   // بصمة السجل: تمنع حذف/حفظ سجل آخر إن تغيّر ترتيب الجدول من جهاز ثانٍ
+    card.querySelector("[data-exam-del]").addEventListener("click", () => deleteExamRow(card));
+  });
   if (status) status.textContent = `تم عرض ${toArabicDigits(rows.length)} سجل للتعديل.`;
+}
+function findExamRowIndex(rows, card){
+  const i = Number(card.dataset.index), sig = card.examRowJson;
+  return JSON.stringify(rows[i]) === sig ? i : rows.findIndex(r => JSON.stringify(r) === sig);
+}
+const EXAM_ROW_CHANGED = "تغيّر هذا السجل من جهاز آخر، فأُعيد عرض السجلات. راجعها ثم أعد المحاولة.";
+function reloadChangedExamRows(){
+  renderEditRows();
+  const status = document.getElementById("editStatus"); if (status) status.textContent = EXAM_ROW_CHANGED;
+}
+async function deleteExamRow(card){
+  if (!requireCloudForSharedSave()) return;
+  const status = document.getElementById("editStatus");
+  let rows = getStoredExams(), i = findExamRowIndex(rows, card);
+  if (i < 0) return reloadChangedExamRows();
+  const e = normalizeExam(rows[i]);
+  const ok = await showConfirmModal(`حذف امتحان «${e.courseName || e.courseCode}» (${e.courseCode}) شعبة ${e.section || "—"}، يوم ${e.date.split("-").reverse().join("/")} الفترة ${e.periodRaw || "—"}، القاعة ${e.hall}؟ لا يمكن التراجع.`, "حذف امتحان", { yesText: "حذف", noText: "إلغاء", danger: true });
+  if (!ok) return;
+  rows = getStoredExams(); i = findExamRowIndex(rows, card);   // قد يتغيّر الجدول أثناء انتظار التأكيد
+  if (i < 0) return reloadChangedExamRows();
+  const before = JSON.stringify(rows);
+  const btns = [...document.querySelectorAll("#editRows [data-exam-del], #saveEditsBtn")];
+  btns.forEach(b => { b.disabled = true; });
+  const saved = await saveExams(rows.filter((_, k) => k !== i));
+  btns.forEach(b => { b.disabled = false; });
+  if (!saved) {
+    // لم يُقبل الحذف في السحابة: أعد النسخة المحلية ما لم تصل نسخة أحدث
+    if (getStoredExams().length === rows.length - 1) { localStorage.setItem(STORE_KEYS.exams, before); localStorage.setItem(STORE_KEYS.examsMirror, before); refreshAllExams(); }
+    if (status) status.textContent = "لم يُحذف الامتحان.";
+    return;
+  }
+  logAdminOperation("حذف امتحان", `${e.courseCode} - ${e.courseName} / شعبة ${e.section} / ${e.date} / ${e.periodRaw} / ${e.hall}`);
+  refreshAllExams(); populateHalls(); updateStats("تم حذف الامتحان."); updateSupportStats();
+  populateEditDates();
+  card.remove();   // تبقى بقية السجلات كما هي حتى لا تضيع تعديلات لم تُحفظ بعد
+  const left = [...document.querySelectorAll("#editRows .edit-row-card")];
+  left.forEach((c, n) => { c.querySelector(".edit-row-title span").textContent = `سجل ${n + 1}`; });
+  if (!left.length) renderEditRows();
+  if (status) status.textContent = "تم حذف الامتحان.";
 }
 async function saveEditedRows(){
   const cards = [...document.querySelectorAll(".edit-row-card")];
   if (!cards.length) return alert("لا توجد سجلات معروضة للحفظ.");
   if (!requireCloudForSharedSave()) return;
   const rows = getStoredExams();
-  cards.forEach(card => {
-    const idx = Number(card.dataset.index);
-    if (!rows[idx]) return;
+  const targets = cards.map(card => findExamRowIndex(rows, card));
+  if (targets.some(i => i < 0)) return reloadChangedExamRows();
+  cards.forEach((card, n) => {
+    const idx = targets[n];
     card.querySelectorAll("input[data-field]").forEach(input => {
       const field = input.dataset.field;
       let value = clean(input.value);
@@ -4619,6 +4825,7 @@ function showAppPage(){
 // واجهة محدودة تُسلَّم لوحدة الإحصائيات والتقارير (بدلًا من الاعتماد على متغيرات عامة).
 window.UTASApp = {
   getExams: () => getAllNormalizedExams(),
+  getCourseDepts: () => getCourseDepts(),
   getAttendanceReports: async () => { const c = attendanceReportsCollection(); if (!c) return []; const snap = await c.get(); return snap.docs.map(d => ({ id:d.id, ...(d.data() || {}) })); },
   getSupportRequests: async () => { const c = supportRequestsCollection(); if (!c) return []; const snap = await c.get(); return snap.docs.map(d => ({ id:d.id, ...(d.data() || {}) })); },
   getTerm: () => getDisplayTerm(),

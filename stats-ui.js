@@ -18,7 +18,7 @@
   const STALE_MS = 60 * 1000;
   const state = {
     loaded: false, loading: false, error: '', loadedAt: 0, reports: [], requests: [], notes: [], notesF: [],
-    filters: { scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '' },
+    filters: { scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '', dept: '' },
     threshold: 10, tab: 'overview', limits: {},
     rep: { preset: 'executive', sections: Object.assign({}, M.PRESETS.executive.sections), orientation: M.PRESETS.executive.orientation, title: M.PRESETS.executive.label },
     ds: null, fds: null, out: null, logoBuf: null, overlay: null
@@ -46,7 +46,7 @@
   }
   function recompute() {
     if (!app) return;
-    state.ds = S.buildDataset({ exams: app.getExams(), reports: state.reports, requests: state.requests, attendanceMinutes: app.getAttendanceMinutes(), now: new Date() });
+    state.ds = S.buildDataset({ exams: app.getExams(), reports: state.reports, requests: state.requests, attendanceMinutes: app.getAttendanceMinutes(), courseDepts: app.getCourseDepts ? app.getCourseDepts() : {}, now: new Date() });
     state.fds = S.applyFilters(state.ds, state.filters);
     state.out = S.compute(state.fds, { highAbsenceRate: state.threshold });
     state.notesF = S.filterNotes(state.notes, state.fds);
@@ -77,6 +77,7 @@
       ${f.scope === 'range' ? `<label>من<input type="date" data-f="from" value="${esc(f.from)}"></label><label>إلى<input type="date" data-f="to" value="${esc(f.to)}"></label>` : ''}
       <label>الفترة<select data-f="period">${opt('', 'كل الفترات', !f.period)}${periods.map(p => opt(p, p, f.period === p)).join('')}</select></label>
       <label>القاعة<select data-f="hall">${opt('', 'كل القاعات', !f.hall)}${halls.map(h => opt(h, h, f.hall === h)).join('')}</select></label>
+      <label>القسم<select data-f="dept">${opt('', 'كل الأقسام', !f.dept)}${Object.entries(S.DEPT_FILTERS).map(([k, v]) => opt(k, v, f.dept === k)).join('')}</select></label>
       <label>المقرر (رمز أو اسم)<input type="search" data-f="course" value="${esc(f.course)}" placeholder="بحث…" autocomplete="off"></label>
       <label>نوع الشعبة<select data-f="sectionType">${opt('', 'الكل', !f.sectionType)}${opt('CIMS', 'CIMS (خانة واحدة)', f.sectionType === 'CIMS')}${opt('SIS', 'SIS (أكثر من خانة)', f.sectionType === 'SIS')}</select></label>
       <label>الحد التنبيهي للغياب %<input type="number" data-t="threshold" min="1" max="100" step="0.5" value="${esc(state.threshold)}"></label>
@@ -313,7 +314,7 @@
     if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
     const act = t.dataset.act;
     if (act === 'refresh') load(true);
-    else if (act === 'reset') { state.filters = { scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '' }; state.limits = {}; recompute(); render(); }
+    else if (act === 'reset') { state.filters = { scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '', dept: '' }; state.limits = {}; recompute(); render(); }
     else if (act === 'more') { state.limits[t.dataset.id] = (state.limits[t.dataset.id] || 150) + 200; render(); }
     else if (act === 'csv' && can('exportXlsx')) {
       const tab = modelFor().tables.find(x => x.id === t.dataset.id);

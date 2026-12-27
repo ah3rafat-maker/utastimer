@@ -233,7 +233,7 @@
     calls.sort((a, b) => a.createdAtMs - b.createdAtMs);
     early.sort((a, b) => a.createdAtMs - b.createdAtMs);
 
-    return { now, attendanceMinutes: attMin, rows, committees, calls, early };
+    return { courseDepts: (input && input.courseDepts) || {}, now, attendanceMinutes: attMin, rows, committees, calls, early };
   };
 
   // ------------------------------------------------------------------ filters
@@ -256,11 +256,11 @@
   };
 
   /**
-   * filters: { scope:'all'|'day'|'week'|'range', day, week, from, to, period, hall, course, sectionType }
+   * filters: { scope:'all'|'day'|'week'|'range', day, week, from, to, period, hall, course, sectionType, dept }
    * يعيد نسخة مصفّاة من المجموعة (الصفوف، اللجان، الاستدعاءات، إنهاء الاختبار).
    */
   E.applyFilters = function (ds, filters) {
-    const f = Object.assign({ scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '' }, filters || {});
+    const f = Object.assign({ scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '', dept: '' }, filters || {});
     let from = '', to = '';
     if (f.scope === 'day' && f.day) { from = to = f.day; }
     else if (f.scope === 'week' && f.week) {
@@ -271,7 +271,9 @@
     const periodNorm = f.period ? E.normalizePeriodText(f.period) : '';
     const course = E.toWestern(clean(f.course)).toLowerCase();
 
+    const deptOk = code => !f.dept || E.deptMatches(E.courseDeptKeys(ds.courseDepts, code), f.dept);
     const rowOk = r => inRange(r.date)
+      && deptOk(r.courseCode)
       && (!periodNorm || r.periodNorm === periodNorm)
       && (!f.hall || r.hall === f.hall)
       && (!f.sectionType || r.sectionType === f.sectionType)
@@ -288,11 +290,44 @@
     const reqOk = x => (!from && !to ? true : (x.date && inRange(x.date)))
       && (!periodNorm || !x.periodNorm || x.periodNorm === periodNorm)
       && (!f.hall || x.hall === f.hall);
-    return { now: ds.now, attendanceMinutes: ds.attendanceMinutes, filters: f, range: { from, to }, rows, committees, calls: ds.calls.filter(reqOk), early: ds.early.filter(reqOk) };
+    // الاستدعاء يخص القاعة: يُنسب إلى القسم بمقرره إن ذُكر، وإلا فإن كان للقسم امتحان في القاعة نفسها والفترة نفسها
+    const slots = new Set(); if (f.dept) ds.rows.forEach(r => { if (deptOk(r.courseCode)) { slots.add([r.date, r.periodNorm, r.hall].join('|')); slots.add([r.date, '', r.hall].join('|')); } });
+    const callOk = x => reqOk(x) && (!f.dept || (x.courseCode ? deptOk(x.courseCode) : slots.has([x.date, x.periodNorm || '', x.hall].join('|'))));
+    const noDept = f.dept ? uniq(ds.rows.filter(r => inRange(r.date) && !E.courseDeptKeys(ds.courseDepts, r.courseCode).length).map(r => r.courseCode)).sort() : [];
+    return { noDept, now: ds.now, attendanceMinutes: ds.attendanceMinutes, filters: f, range: { from, to }, rows, committees, calls: ds.calls.filter(callOk), early: ds.early.filter(callOk) };
   };
 
   // ------------------------------------------------------------------ ملاحظات لجنة دعم ومراقبة الامتحانات
   E.NOTE_TYPES = { primary_absent: 'غياب مراقب أساسي', reserve_absent: 'غياب مراقب احتياطي', reserve_call: 'استدعاء احتياطي', cheating: 'حالة غش', other: 'أخرى' };
+  // ---- الأقسام: مفتاح واحد لكل قسم أو وحدة، مشترك بين مقررات الأقسام والجهات المعنية بالملاحظات
+  E.DEPTS = { math: 'الرياضيات', physics: 'العلوم - الفيزياء', chemistry: 'العلوم - الكيمياء', biology: 'العلوم - الأحياء', english: 'اللغة الإنجليزية', education: 'الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة' };
+  E.SCIENCE_UNITS = { physics: 'الفيزياء', chemistry: 'الكيمياء', biology: 'الأحياء' };
+  E.DEPT_FILTERS = { math: 'الرياضيات', science: 'العلوم', physics: 'العلوم - الفيزياء', chemistry: 'العلوم - الكيمياء', biology: 'العلوم - الأحياء', english: 'اللغة الإنجليزية', education: 'الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة' };
+  E.deptMatches = function (keys, f) {
+    const k = keys || [];
+    if (f === 'science') return k.some(x => x === 'science' || E.SCIENCE_UNITS[x]);
+    return k.includes(f) || (!!E.SCIENCE_UNITS[f] && k.includes('science'));
+  };
+  E.courseKey = c => E.toWestern(clean(c)).replace(/[\s\-_.]/g, '').toUpperCase();
+  E.courseDeptKeys = (map, code) => { const e = map && map[E.courseKey(code)]; return e && Array.isArray(e.d) ? e.d : []; };
+
+  // ---- الجهات المعنية بالملاحظة (جهة أو أكثر)
+  E.NOTE_ENTITIES = { academic: 'الأقسام الأكاديمية', admin: 'الشئون الإدارية', admission: 'مركز القبول والتسجيل', other: 'أخرى' };
+  E.NOTE_DEPTS = { math: 'الرياضيات', science: 'العلوم', english: 'اللغة الإنجليزية', education: 'الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة' };
+  const NOTE_KEY_LABELS = { math: 'قسم الرياضيات', science: 'قسم العلوم', physics: 'قسم العلوم - الفيزياء', chemistry: 'قسم العلوم - الكيمياء', biology: 'قسم العلوم - الأحياء', english: 'قسم اللغة الإنجليزية', education: 'قسم الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة', admin: 'الشئون الإدارية', admission: 'مركز القبول والتسجيل', other: 'أخرى' };
+  /** مفاتيح الجهات: الصيغة الحالية entities[]، أو حقول الإصدار 94 (entity/dept/unit). */
+  E.noteKeys = function (n) {
+    if (!n) return [];
+    if (Array.isArray(n.entities)) return Object.keys(NOTE_KEY_LABELS).filter(k => n.entities.includes(k));
+    if (n.entity === 'academic') { const k = n.dept === 'science' ? (E.SCIENCE_UNITS[n.unit] ? n.unit : 'science') : n.dept; return NOTE_KEY_LABELS[k] ? [k] : []; }
+    return ['admin', 'admission', 'other'].includes(n.entity) ? [n.entity] : [];
+  };
+  E.noteEntityLabel = function (n) {
+    const I = root.UTASI18N, t = x => (I ? I.t(x) : x), units = Object.keys(E.SCIENCE_UNITS);
+    let keys = E.noteKeys(n);
+    if (units.every(u => keys.includes(u))) keys = keys.map(k => (k === units[0] ? 'science' : k)).filter(k => !units.includes(k));
+    return keys.map(k => (k === 'other' && clean(n.entityOther)) || t(NOTE_KEY_LABELS[k])).join(I && I.lang() === 'en' ? ', ' : '، ');
+  };
   function periodStartOf(pk) { const m = String(pk || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; }
   /**
    * يصفّي ملاحظات اللجنة بنفس نطاق التقرير (التاريخ والفترة)، أما القاعة فتُطبَّق على الملاحظات المرتبطة بقاعة فقط؛
@@ -307,10 +342,11 @@
       .filter(n => n && typeof n.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(n.date)
         && (!from || n.date >= from) && (!to || n.date <= to)
         && (!periodNorm || E.normalizePeriodText(n.periodKey) === periodNorm)
-        && (!f.hall || !n.hall || n.hall === f.hall))
+        && (!f.hall || !n.hall || n.hall === f.hall)
+        && (!f.dept || E.deptMatches(E.noteKeys(n), f.dept)))
       .map(n => ({
         id: n.id || '', date: n.date, day: E.dayName(n.date), periodKey: clean(n.periodKey), hall: clean(n.hall),
-        type: n.type, typeLabel: E.NOTE_TYPES[n.type] || clean(n.type), details: clean(n.details),
+        type: n.type, typeLabel: E.NOTE_TYPES[n.type] || clean(n.type), details: clean(n.details), entityKeys: E.noteKeys(n), entityLabel: E.noteEntityLabel(n),
         authorName: clean(n.authorName) || clean(n.authorEmail), createdAtMs: Number(n.createdAtMs) || 0
       }))
       .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (periodStartOf(a.periodKey) - periodStartOf(b.periodKey)) || (a.createdAtMs - b.createdAtMs));
@@ -461,7 +497,8 @@
     });
     if (clash.length) notes.push({ level: 'error', text: `تعارض في جدولة القاعات (فترتان متداخلتان في نفس القاعة): ${clash.slice(0, 5).join('، ')}${clash.length > 5 ? '…' : ''}` });
 
-    return { summary, byDay, byPeriod, byDayPeriod, byHall, byCourse, bySectionType, schedule, absenceDetails, committees, calls, early, callsByType, callsByHall, notes,
+    if (fds.noDept && fds.noDept.length) notes.push({ level: 'warn', text: `مقررات في الجدول غير مدرجة في أي قسم (${fds.noDept.length}): ${fds.noDept.slice(0, 12).join('، ')}${fds.noDept.length > 12 ? '…' : ''}` });
+    return { dept: (fds.filters && fds.filters.dept) || '', summary, byDay, byPeriod, byDayPeriod, byHall, byCourse, bySectionType, schedule, absenceDetails, committees, calls, early, callsByType, callsByHall, notes,
       exams: examList, examsCompleted: examsBy('completed'), examsRunning: examsBy('running'), examsUpcoming: examsBy('upcoming') };
   };
 

@@ -35,7 +35,7 @@ const exam0 = seed.data.exams[0];
 const exam1 = seed.data.exams.find(e => e.date !== exam0.date) || seed.data.exams[5];
 const pk = e => `${e.period.startText} - ${e.period.endText}`;
 docs['committeeNotes/seed1'] = { date: exam1.date, periodKey: pk(exam1), type: 'primary_absent', details: 'غياب مراقب أساسي في القاعة', hall: exam1.hall, authorEmail: 'mem2@utas.test', authorName: 'عضو اللجنة الثاني', createdAtMs: NOW - 7200000 };
-docs['committeeNotes/seed2'] = { date: exam0.date, periodKey: pk(exam0), type: 'cheating', details: 'حالة غش مضبوطة', authorEmail: 'mem2@utas.test', authorName: 'عضو اللجنة الثاني', createdAtMs: NOW - 3600000 };
+docs['committeeNotes/seed2'] = { date: exam0.date, periodKey: pk(exam0), type: 'cheating', details: 'حالة غش مضبوطة', entity: 'academic', dept: 'science', unit: 'physics', authorEmail: 'mem2@utas.test', authorName: 'عضو اللجنة الثاني', createdAtMs: NOW - 3600000 };
 const accounts = {
   'dep@utas.test': { password: P.dep }, 'chair@utas.test': { password: P.chair }, 'dean@utas.test': { password: P.dean },
   'mem@utas.test': { password: P.mem }, 'mem2@utas.test': { password: P.mem2 }, 'off@utas.test': { password: 'Off-Pass-123456', disabled: true },
@@ -215,7 +215,7 @@ const settle = ms => L.sleep(ms || 500);
   await settle(300);
   ok('النقر البرمجي على أقسام محجوبة لا يفتحها', (await activeSection(m)) === 'committee-notes');
   const dates = await m.$$eval('#noteDateSelect option', o => o.map(x => x.value));
-  ok('قائمة الأيام من جدول الامتحانات', dates.length >= 5 && dates.every(x => /^\d{4}-\d{2}-\d{2}$/.test(x)), dates.join(','));
+  ok('قائمة الأيام: السابقة والجارية فقط', dates.length >= 2 && dates.every(x => x <= '2026-12-16') && dates.every(x => /^\d{4}-\d{2}-\d{2}$/.test(x)), dates.join(','));
   ok('اليوم الحالي مختار افتراضيًا', (await m.$eval('#noteDateSelect', e => e.value)) === '2026-12-16');
   const types = await m.$$eval('#noteTypeSelect option', o => o.map(x => x.textContent));
   ok('أنواع البنود الخمسة', JSON.stringify(types) === JSON.stringify(['غياب مراقب أساسي', 'غياب مراقب احتياطي', 'استدعاء احتياطي', 'حالة غش', 'أخرى']), JSON.stringify(types));
@@ -231,7 +231,7 @@ const settle = ms => L.sleep(ms || 500);
   await m.select('#notePeriodSelect', pers[1] || pers[0]); await settle(200);
   const hallSel = await m.$$eval('#noteHallSelect option', o => o.map(x => x.value).filter(Boolean));
   await m.select('#noteTypeSelect', 'reserve_call'); await m.select('#noteHallSelect', hallSel[0]);
-  await m.type('#noteDetailsInput', 'تم استدعاء الاحتياطي وتغطية القاعة');
+  await m.type('#noteDetailsInput', 'تم استدعاء الاحتياطي وتغطية القاعة'); await m.click('#noteEntityChecks input[value=admin]');
   await m.click('#addNoteBtn'); await settle(900);
   let nw = (await L.writes(m)).filter(x => x[1].startsWith('committeeNotes/'));
   ok('أُضيف بند واحد', nw.length === 1, JSON.stringify(nw.map(x => x[0] + x[1])));
@@ -248,7 +248,7 @@ const settle = ms => L.sleep(ms || 500);
   await m.$eval('#noteDetailsInput', e => { e.value = 'تفاصيل معدّلة'; }); await m.select('#noteTypeSelect', 'reserve_absent'); await m.select('#noteHallSelect', '');
   await m.click('#addNoteBtn'); await settle(900);
   const upd = (await L.writes(m)).filter(x => x[0] === 'update' && x[1].startsWith('committeeNotes/'));
-  ok('التعديل يغيّر type/details/hall/updatedAtMs فقط', upd.length === 1 && subset(Object.keys(upd[0][2]), ['type', 'details', 'hall', 'updatedAtMs']), JSON.stringify(upd.map(x => Object.keys(x[2]))));
+  ok('التعديل يغيّر type/details/hall/updatedAtMs فقط', upd.length === 1 && subset(Object.keys(upd[0][2]), ['type', 'details', 'hall', 'entities', 'entity', 'dept', 'unit', 'entityOther', 'updatedAtMs']), JSON.stringify(upd.map(x => Object.keys(x[2]))));
   // حذف بنده
   await m.evaluate(() => document.querySelector('[data-note-del]').click()); await settle(300);
   await m.click('#confirmYesBtn'); await settle(800);
@@ -296,7 +296,7 @@ const settle = ms => L.sleep(ms || 500);
   await settle(500);
   const rep = await o.$eval('.st-overlay iframe', f => ({ t: f.contentDocument.body.innerText, pages: f.contentDocument.querySelectorAll('.page').length, h1: f.contentDocument.querySelector('.rt1').textContent, h2: f.contentDocument.querySelector('.rt2').textContent }));
   ok('الترويسة: لجنة دعم ومراقبة الامتحانات + عنوان التقرير', rep.h1 === 'لجنة دعم ومراقبة الامتحانات' && /ملاحظات/.test(rep.h2), rep.h1 + ' / ' + rep.h2);
-  ok('التقرير يعرض البنود مع أسماء من أعدّها', /حالة غش مضبوطة/.test(rep.t) && /عضو اللجنة الثاني/.test(rep.t));
+  ok('التقرير يعرض البنود مع الجهة المعنية وبلا اسم من أعدّها', /حالة غش مضبوطة/.test(rep.t) && /الجهة المعنية/.test(rep.t) && /قسم العلوم - الفيزياء/.test(rep.t) && !/عضو اللجنة الثاني/.test(rep.t));
   ok('«أُعدّ بواسطة» = د. أحمد عرفات حسن', rep.t.includes(OWNER_NAME) && !rep.t.includes('@'));
   ok('لا اسم كلية/جامعة/منصة ولا عدد صفوف', !/كلية|جامعة|منصة مؤقت/.test(rep.t) && !/الصفوف\s*\d/.test(rep.t));
   ok('الشارة: عدد الصفحات بلا مقاس الورق', /^\d+ صفحة$/.test((await o.$eval('.st-ov-pages', e => e.textContent)).trim()));
