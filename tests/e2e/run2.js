@@ -111,8 +111,23 @@ const OUT = path.join(L.ROOT, '_preview', 'e2e'); fs.mkdirSync(OUT, { recursive:
   // دخول لجنة الدعم بعد ضبط الرمز
   const sdocs = {}; dbState.forEach(([kk, v]) => { sdocs[kk] = v; });
   const s = await L.newPage(browser, sdocs, NOW);
-  await s.goto(base + '/#support', { waitUntil: 'load' });
+  const codeShown = () => s.$eval('#supportAccessCode', e => e.offsetParent !== null);
+  await s.goto(base + '/#admin', { waitUntil: 'load' });
+  await s.waitForSelector('#supportLoginToggle', { visible: true, timeout: 15000 });
+  await L.sleep(500);
+  ok('حقل رمز الشاشة مطوي افتراضيًا في صفحة الدخول', !(await codeShown()));
+  ok('حقول الحساب ظاهرة قبل مدخل الشاشة', await s.evaluate(() => { const a = document.getElementById('staffEmailInput').getBoundingClientRect(), b = document.getElementById('supportLoginToggle').getBoundingClientRect(); return a.height > 0 && a.bottom < b.top; }));
+  await s.click('#supportLoginToggle'); ok('الضغط يفتح خانة الرمز', await codeShown());
+  await s.click('#supportLoginToggle'); ok('الضغط ثانية يطويها', !(await codeShown()));
+  await s.goto('about:blank'); await s.goto(base + '/#support', { waitUntil: 'load' });
   await s.waitForSelector('#supportAccessCode', { visible: true, timeout: 15000 });
+  ok('رابط الشاشة بلا جلسة يفتح خانة الرمز تلقائيًا', await codeShown());
+  await s.evaluate(() => { window.__al = []; window.alert = m => { window.__al.push(String(m)); }; window.__DENY__ = ['supportSessions/']; });
+  await s.type('#supportAccessCode', 'wrong-code-1'); await s.keyboard.press('Enter'); await L.sleep(2500);
+  const al = await s.evaluate(() => window.__al);
+  ok('رمز خاطئ عبر Enter: رسالة توجّه أصحاب الحسابات للبريد', al.length === 1 && /البريد الإلكتروني/.test(al[0]), JSON.stringify(al));
+  ok('الرمز الخاطئ لا يفتح الشاشة', await codeShown());
+  await s.evaluate(() => { window.__DENY__ = null; }); await s.$eval('#supportAccessCode', e => { e.value = ''; });
   await s.type('#supportAccessCode', GOOD);
   await s.click('#supportLoginBtn');
   await s.waitForSelector('#supportNotifications', { visible: true, timeout: 15000 });
@@ -127,6 +142,7 @@ const OUT = path.join(L.ROOT, '_preview', 'e2e'); fs.mkdirSync(OUT, { recursive:
   await s.click('#supportLogoutBtn'); await L.sleep(800);
   const sess2 = (await s.evaluate(() => [...window.__DB__.entries()].filter(([k]) => k.startsWith('supportSessions/'))));
   ok('تسجيل خروج الدعم يحذف الجلسة', sess2.length === 0);
+  ok('بعد الخروج يعود مدخل الشاشة مطويًا', !(await codeShown()));
   ok('لا أخطاء في وحدة التحكم (الدعم)', s.__errors.filter(e => !/favicon|404/.test(e)).length === 0, s.__errors.slice(0, 4).join(' || '));
   await s.__ctx.close();
 

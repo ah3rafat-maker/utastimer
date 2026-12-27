@@ -1603,11 +1603,18 @@ async function supportLogout(silent){
 function handleSupportListenError(err){
   console.error(err);
   if (err && err.code === "permission-denied" && !adminSessionActive()) {   // (جلسة المدير/النائب لا تُفصل هنا)
-    supportLogout(true).then(() => { alert("انتهت جلسة لجنة الدعم أو تغيّر رمز الدخول. أدخل الرمز من جديد."); location.hash = "admin"; });
+    supportLogout(true).then(() => { alert("انتهت جلسة لجنة الدعم أو تغيّر رمز الدخول. أدخل الرمز من جديد."); setSupportLoginOpen(true); location.hash = "admin"; });
   }
+}
+// مدخل شاشة الاستدعاءات مطوي حتى لا يختلط بدخول أصحاب الحسابات
+function setSupportLoginOpen(open){
+  document.getElementById("supportLoginBody")?.classList.toggle("hidden", !open);
+  document.getElementById("supportLoginToggle")?.setAttribute("aria-expanded", String(!!open));
 }
 function initSupportPage(){
   document.getElementById("supportLogoutBtn")?.addEventListener("click", () => supportLogout(false));
+  document.getElementById("supportLoginToggle")?.addEventListener("click", () => { const open = document.getElementById("supportLoginBody").classList.contains("hidden"); setSupportLoginOpen(open); if (open) document.getElementById("supportAccessCode").focus(); });
+  document.getElementById("supportAccessCode")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById("supportLoginBtn")?.click(); } });
   document.getElementById("supportLoginBtn")?.addEventListener("click", async () => {
     const input = document.getElementById("supportAccessCode");
     const code = input?.value.trim() || "";
@@ -1620,11 +1627,12 @@ function initSupportPage(){
       await supportLogin(code);
       if (input) input.value = "";
       try { sessionStorage.removeItem(SUPPORT_FAIL_KEY); } catch {}
+      setSupportLoginOpen(false);
       if (location.hash === "#support") showAppPage(); else location.hash = "support";
     } catch (err) {
       const c = String((err && (err.code || err.message)) || "");
       if (c.includes("ALREADY_ADMIN")) { location.hash = "support"; return; }
-      if (c.includes("permission-denied")) { supportLoginFail(); return alert("رمز دخول لجنة الدعم غير صحيح، أو لم يُعيَّن رمز بعد (يعيّنه المسؤول من إدارة المنصة)."); }
+      if (c.includes("permission-denied")) { supportLoginFail(); return alert("الرمز المشترك للشاشة غير صحيح. إن كان لديك حساب، فادخل بالبريد الإلكتروني ورمزك من أعلى الصفحة."); }
       if (c.includes("operation-not-allowed") || c.includes("admin-restricted")) return alert("لم يُفعَّل تسجيل الدخول المجهول (Anonymous) في Firebase Authentication. يجب على المسؤول تفعيله مرة واحدة.");
       if (c.includes("CRYPTO_UNAVAILABLE")) return alert("المتصفح لا يدعم التشفير المطلوب. استخدم اتصال HTTPS ومتصفحًا حديثًا.");
       alert("تعذر تسجيل دخول لجنة الدعم. تحقق من الاتصال بالإنترنت. (" + c.slice(0, 80) + ")");
@@ -4808,7 +4816,7 @@ function showAppPage(){
     else populateHalls();
   } else if (isSupport) {
     if (cloudAuthReady && !authInitialResolved) return;        // انتظر استعادة الجلسة ثم أعد الاستدعاء
-    if (!supportSessionActive()) { location.hash = "admin"; return; }
+    if (!supportSessionActive()) { setSupportLoginOpen(true); location.hash = "admin"; return; }   // انتهت جلسة الشاشة: يُفتح مدخلها مباشرة
     updateSupportStats();
     attachSupportRequestsListener();
     attachAttendanceReportsListener();

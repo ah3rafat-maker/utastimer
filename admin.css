@@ -183,7 +183,7 @@
 #adminPage .hall-locks-list { display: grid; gap: 10px; }
 
 /* ---------- تسجيل الدخول ---------- */
-#adminPage .login-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 920px; margin: 4vh auto 0; align-items: start; }
+#adminPage .login-options-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 480px; margin: 3vh auto 0; }
 #adminPage .login-card { display: flex; flex-direction: column; gap: 14px; padding: 26px 28px !important; border: 1px solid var(--a-line); border-top: 4px solid var(--a-orange); border-radius: 14px; background: #fff; box-shadow: 0 6px 18px rgba(11, 46, 107, .08); margin: 0; }
 #adminPage .login-card .login-title-row { margin: 0 0 4px; padding-bottom: 12px; border-bottom: 1px solid var(--a-line-soft); justify-content: flex-start; }
 #adminPage .login-card .login-title-row h2 { font-size: 19px !important; font-weight: 800; color: var(--a-navy); line-height: 1.35; margin: 0 !important; }
@@ -253,3 +253,20 @@
 
 /* زر «تغيير رمز الدخول» في آخر الشريط الجانبي (يراه كل صاحب حساب بريد/رمز) */
 #adminPage .settings-nav-btn.side-action { border-style: dashed; margin-top: 8px; }
+
+/* ---------- v98: مدخل واحد للحسابات، وشاشة الاستدعاءات زر منفصل مطوي ---------- */
+#adminPage .login-options-grid label { display: block; margin: 0 0 -4px; font-size: 14.5px; font-weight: 700; color: var(--a-navy); }
+#adminPage .staff-login-form .google-login-btn { margin-top: 6px !important; }
+#adminPage .login-card .login-google-alt { background: #fff; color: var(--a-navy); border: 1px solid #C3CEDC; }
+#adminPage .login-card .login-google-alt:hover { background: #F1F6FE; }
+#adminPage .support-login-card { border: 1px solid var(--a-line); border-radius: 14px; background: #fff; overflow: hidden; }
+#adminPage .support-login-toggle { width: 100%; min-height: 54px; padding: 0 20px; border: 0; background: #fff; color: var(--a-navy); font: inherit; font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 12px; cursor: pointer; text-align: start; }
+#adminPage .support-login-toggle:hover { background: #F7FAFE; }
+#adminPage .support-login-toggle:focus-visible { outline: 3px solid rgba(11, 46, 107, .25); outline-offset: -3px; }
+#adminPage .support-login-toggle .call-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--a-orange); flex: none; }
+#adminPage .support-login-toggle .chev { margin-inline-start: auto; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); }
+#adminPage .support-login-toggle[aria-expanded="true"] .chev { transform: rotate(-135deg) translate(-2px, -2px); }
+#adminPage #supportLoginBody { display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 20px; border-top: 1px solid var(--a-line-soft); }
+#adminPage .support-login-card .google-login-btn { height: 46px !important; min-height: 46px !important; width: 100%; margin: 0 !important; border-radius: var(--a-radius) !important; font-size: 15px !important; font-weight: 700 !important; }
+@media (max-width: 720px) { #adminPage .login-options-grid { margin-top: 10px; } }
+#adminPage .support-login-card input:focus { outline: none; border-color: var(--a-navy); box-shadow: 0 0 0 3px rgba(11, 46, 107, .14); }

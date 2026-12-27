@@ -1777,6 +1777,30 @@ window.UTASI18N_EN = [
 "Science Department unit (optional)"
 ],
 [
+"دخول الإدارة وأعضاء اللجنة",
+"Administration and committee members sign in"
+],
+[
+"أو",
+"or"
+],
+[
+"شاشة متابعة استدعاءات القاعات",
+"Hall calls monitoring screen"
+],
+[
+"الرمز المشترك للشاشة",
+"Shared screen code"
+],
+[
+"فتح الشاشة",
+"Open screen"
+],
+[
+"الرمز المشترك للشاشة غير صحيح. إن كان لديك حساب، فادخل بالبريد الإلكتروني ورمزك من أعلى الصفحة.",
+"The shared screen code is incorrect. If you have an account, sign in with your email and code at the top of the page."
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

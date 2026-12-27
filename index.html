@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=97" />
-  <link rel="stylesheet" href="stats.css?v=97" />
-  <script src="i18n-en.js?v=97"></script>
-  <script src="i18n.js?v=97"></script>
-  <link rel="stylesheet" href="admin.css?v=97" />
-  <link rel="stylesheet" href="lang-en.css?v=97" />
+  <link rel="stylesheet" href="style.css?v=98" />
+  <link rel="stylesheet" href="stats.css?v=98" />
+  <script src="i18n-en.js?v=98"></script>
+  <script src="i18n.js?v=98"></script>
+  <link rel="stylesheet" href="admin.css?v=98" />
+  <link rel="stylesheet" href="lang-en.css?v=98" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -92,26 +92,29 @@
     <section id="loginPanel" class="login-options-grid">
       <div class="admin-card login-card">
         <div class="login-title-row">
-          <h2>تسجيل دخول الإدارة واللجنة</h2>
+          <h2>دخول الإدارة وأعضاء اللجنة</h2>
           <div class="sync-status-box" title="حالة المزامنة السحابية">
             <span id="cloudStatus" class="cloud-status-dot" aria-label="حالة المزامنة"></span>
           </div>
         </div>
-        <button id="loginBtn" class="primary-btn google-login-btn" type="button">مدير النظام — الدخول عبر Google</button>
-        <div class="login-divider" role="separator"><span>أو بحساب البريد ورمز الدخول</span></div>
         <form id="staffLoginForm" class="staff-login-form" autocomplete="on" novalidate>
-          <input id="staffEmailInput" type="email" inputmode="email" placeholder="البريد الإلكتروني" autocomplete="username" maxlength="254" dir="ltr" />
-          <input id="staffCodeInput" type="password" placeholder="رمز الدخول" autocomplete="current-password" maxlength="128" dir="ltr" />
-          <button id="staffLoginBtn" class="primary-btn google-login-btn" type="submit">دخول</button>
+          <label for="staffEmailInput">البريد الإلكتروني</label>
+          <input id="staffEmailInput" type="email" inputmode="email" autocomplete="username" maxlength="254" dir="ltr" />
+          <label for="staffCodeInput">رمز الدخول</label>
+          <input id="staffCodeInput" type="password" autocomplete="current-password" maxlength="128" dir="ltr" />
           <p id="staffLoginError" class="soft-note login-error" role="alert" aria-live="assertive"></p>
+          <button id="staffLoginBtn" class="primary-btn google-login-btn" type="submit">دخول</button>
         </form>
+        <div class="login-divider" role="separator"><span>أو</span></div>
+        <button id="loginBtn" class="secondary-btn google-login-btn login-google-alt" type="button">مدير النظام — الدخول عبر Google</button>
       </div>
-      <div class="admin-card login-card support-login-card">
-        <div class="login-title-row">
-          <h2>لجنة دعم ومراقبة الامتحانات</h2>
+      <div class="support-login-card">
+        <button id="supportLoginToggle" class="support-login-toggle" type="button" aria-expanded="false" aria-controls="supportLoginBody"><span class="call-dot" aria-hidden="true"></span><span>شاشة متابعة استدعاءات القاعات</span><span class="chev" aria-hidden="true"></span></button>
+        <div id="supportLoginBody" class="hidden">
+          <label for="supportAccessCode">الرمز المشترك للشاشة</label>
+          <input id="supportAccessCode" type="password" autocomplete="off" dir="ltr" />
+          <button id="supportLoginBtn" class="primary-btn google-login-btn" type="button">فتح الشاشة</button>
         </div>
-        <input id="supportAccessCode" type="password" placeholder="رمز الدخول" autocomplete="current-password" />
-        <button id="supportLoginBtn" class="primary-btn google-login-btn" type="button">دخول لجنة الدعم</button>
       </div>
     </section>
 
@@ -540,16 +543,16 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=97"></script>
+  <script src="firebase-config.js?v=98"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="stats-engine.js?v=97"></script>
-  <script src="report-model.js?v=97"></script>
-  <script src="report-html.js?v=97"></script>
-  <script src="report-paginate.js?v=97"></script>
-  <script src="pdf-writer.js?v=97"></script>
-  <script src="report-xlsx.js?v=97"></script>
-  <script src="stats-ui.js?v=97"></script>
-  <script src="course-depts.js?v=97"></script>
-  <script src="app.js?v=97"></script>
+  <script src="stats-engine.js?v=98"></script>
+  <script src="report-model.js?v=98"></script>
+  <script src="report-html.js?v=98"></script>
+  <script src="report-paginate.js?v=98"></script>
+  <script src="pdf-writer.js?v=98"></script>
+  <script src="report-xlsx.js?v=98"></script>
+  <script src="stats-ui.js?v=98"></script>
+  <script src="course-depts.js?v=98"></script>
+  <script src="app.js?v=98"></script>
 </body>
 </html>
