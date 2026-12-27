@@ -1769,6 +1769,14 @@ window.UTASI18N_EN = [
 "Select at least one course."
 ],
 [
+"القسم (اختياري)",
+"Department (optional)"
+],
+[
+"وحدة قسم العلوم (اختياري)",
+"Science Department unit (optional)"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

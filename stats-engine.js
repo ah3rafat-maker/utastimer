@@ -314,7 +314,7 @@
   // ---- الجهات المعنية بالملاحظة (جهة أو أكثر)
   E.NOTE_ENTITIES = { academic: 'الأقسام الأكاديمية', admin: 'الشئون الإدارية', admission: 'مركز القبول والتسجيل', other: 'أخرى' };
   E.NOTE_DEPTS = { math: 'الرياضيات', science: 'العلوم', english: 'اللغة الإنجليزية', education: 'الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة' };
-  const NOTE_KEY_LABELS = { math: 'قسم الرياضيات', science: 'قسم العلوم', physics: 'قسم العلوم - الفيزياء', chemistry: 'قسم العلوم - الكيمياء', biology: 'قسم العلوم - الأحياء', english: 'قسم اللغة الإنجليزية', education: 'قسم الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة', admin: 'الشئون الإدارية', admission: 'مركز القبول والتسجيل', other: 'أخرى' };
+  const NOTE_KEY_LABELS = { academic: 'الأقسام الأكاديمية', math: 'قسم الرياضيات', science: 'قسم العلوم', physics: 'قسم العلوم - الفيزياء', chemistry: 'قسم العلوم - الكيمياء', biology: 'قسم العلوم - الأحياء', english: 'قسم اللغة الإنجليزية', education: 'قسم الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة', admin: 'الشئون الإدارية', admission: 'مركز القبول والتسجيل', other: 'أخرى' };
   /** مفاتيح الجهات: الصيغة الحالية entities[]، أو حقول الإصدار 94 (entity/dept/unit). */
   E.noteKeys = function (n) {
     if (!n) return [];
@@ -343,7 +343,7 @@
         && (!from || n.date >= from) && (!to || n.date <= to)
         && (!periodNorm || E.normalizePeriodText(n.periodKey) === periodNorm)
         && (!f.hall || !n.hall || n.hall === f.hall)
-        && (!f.dept || E.deptMatches(E.noteKeys(n), f.dept)))
+        && (!f.dept || E.noteKeys(n).includes('academic') || E.deptMatches(E.noteKeys(n), f.dept)))   // «الأقسام الأكاديمية» بلا تحديد تخص كل الأقسام
       .map(n => ({
         id: n.id || '', date: n.date, day: E.dayName(n.date), periodKey: clean(n.periodKey), hall: clean(n.hall),
         type: n.type, typeLabel: E.NOTE_TYPES[n.type] || clean(n.type), details: clean(n.details), entityKeys: E.noteKeys(n), entityLabel: E.noteEntityLabel(n),

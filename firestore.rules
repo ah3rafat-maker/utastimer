@@ -207,8 +207,8 @@ service cloud.firestore {
     }
     // جهة أو أكثر: الأقسام والوحدات والجهات الإدارية بمفاتيح ثابتة، ونصّ «حدد الجهة» إلزامي مع other وممنوع بدونه.
     function validNoteEntities(d) {
-      return d.entities is list && d.entities.size() > 0 && d.entities.size() <= 11
-        && d.entities.hasOnly(['math', 'physics', 'chemistry', 'biology', 'english', 'education', 'prep', 'support', 'admin', 'admission', 'other'])
+      return d.entities is list && d.entities.size() > 0 && d.entities.size() <= 13
+        && d.entities.hasOnly(['academic', 'science', 'math', 'physics', 'chemistry', 'biology', 'english', 'education', 'prep', 'support', 'admin', 'admission', 'other'])
         && !('entity' in d) && !('dept' in d) && !('unit' in d)
         && ('other' in d.entities
               ? (okStr(d.get('entityOther', ''), 80) && d.get('entityOther', '').size() > 0)

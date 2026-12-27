@@ -4205,12 +4205,9 @@ function readNoteEntity(){
   if (!ents.length) return { error: "اختر الجهة المعنية.", focus: "#noteEntityChecks input" };
   if (ents.includes("academic")) {
     const depts = noteChecks("noteDeptChecks");
-    if (!depts.length) return { error: "اختر القسم.", focus: "#noteDeptChecks input" };
-    if (depts.includes("science")) {
-      const units = noteChecks("noteUnitChecks");
-      if (!units.length) return { error: "اختر وحدة قسم العلوم.", focus: "#noteUnitChecks input" };
-      keys.push(...units);
-    }
+    // القسم والوحدة اختياريان: بلا قسم = كل الأقسام الأكاديمية، والعلوم بلا وحدة = قسم العلوم كله
+    if (!depts.length) keys.push("academic");
+    if (depts.includes("science")) { const units = noteChecks("noteUnitChecks"); keys.push(...(units.length ? units : ["science"])); }
     keys.push(...depts.filter(d => d !== "science"));
   }
   keys.push(...ents.filter(e => e === "admin" || e === "admission"));
