@@ -1801,6 +1801,10 @@ window.UTASI18N_EN = [
 "The shared screen code is incorrect. If you have an account, sign in with your email and code at the top of the page."
 ],
 [
+"منع سكون الشاشة غير متاح على هذا الجهاز",
+"Keeping the screen awake is not available on this device"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

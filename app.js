@@ -4773,17 +4773,46 @@ function updateStats(message=""){
   if (window.UTASStatsUI) window.UTASStatsUI.onDataChanged(message);
 }
 
-function hasAnyActiveExamNow(){
+// شاشة متابعة الاستدعاءات لا تنام طوال يوم الامتحان: من قبل أول فترة اليوم إلى ما بعد آخر فترة، شاملًا الفواصل بين الفترات.
+// قفلها مستقل عن قفل مؤقت القاعة حتى لا يحرّره المؤقت.
+const SUPPORT_WAKE_BEFORE_MS = 2 * 60 * 60 * 1000;
+const SUPPORT_WAKE_AFTER_MS = 30 * 60 * 1000;
+let supportWakeLock = null;
+let supportWakePending = false;
+function supportWakeWanted(){
+  if (location.hash !== "#support" || !supportSessionActive()) return false;
   refreshAllExams();
-  const now = new Date();
-  return allExams.some(e => {
+  const now = new Date(), day = now.toDateString();
+  let first = Infinity, last = -Infinity;
+  allExams.forEach(e => {
     const t = getExamTiming(e);
-    return t && now >= t.start && now <= t.end;
+    if (!t || t.start.toDateString() !== day) return;
+    first = Math.min(first, t.start.getTime());
+    last = Math.max(last, t.end.getTime());
   });
+  return now.getTime() >= first - SUPPORT_WAKE_BEFORE_MS && now.getTime() <= last + SUPPORT_WAKE_AFTER_MS;
 }
-function updateSupportWakeLock(){
-  if (location.hash === "#support" && hasAnyActiveExamNow()) enableWakeLock();
-  else if (location.hash === "#support") disableWakeLock();
+function releaseSupportWakeLock(){
+  const lock = supportWakeLock;
+  supportWakeLock = null;
+  if (lock) lock.release().catch(() => {});
+}
+function paintSupportWakeWarning(show){ document.getElementById("supportWakeWarning")?.classList.toggle("hidden", !show); }
+async function updateSupportWakeLock(){
+  if (!supportWakeWanted()) { releaseSupportWakeLock(); paintSupportWakeWarning(false); return; }
+  if (supportWakeLock || supportWakePending || document.visibilityState !== "visible") return;
+  if (!("wakeLock" in navigator)) { paintSupportWakeWarning(true); return; }
+  supportWakePending = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    supportWakeLock = lock;
+    lock.addEventListener("release", () => { if (supportWakeLock === lock) supportWakeLock = null; });   // يُعاد طلبه عند العودة للصفحة أو في الفحص الدوري
+    paintSupportWakeWarning(false);
+    if (!supportWakeWanted()) releaseSupportWakeLock();      // غادر الصفحة أثناء الطلب
+  } catch (err) {
+    console.warn("Support wake lock unavailable", err);
+    paintSupportWakeWarning(document.visibilityState === "visible");
+  } finally { supportWakePending = false; }
 }
 function startSupportWakeMode(){
   updateSupportWakeLock();
@@ -4793,7 +4822,10 @@ function startSupportWakeMode(){
 function stopSupportWakeMode(){
   if (supportWakeInterval) clearInterval(supportWakeInterval);
   supportWakeInterval = null;
+  releaseSupportWakeLock();
+  paintSupportWakeWarning(false);
 }
+["visibilitychange", "fullscreenchange", "pointerdown"].forEach(ev => document.addEventListener(ev, () => { if (supportWakeInterval) updateSupportWakeLock(); }, { passive: true }));
 
 function showAppPage(){
   const isAdmin = location.hash === "#admin";

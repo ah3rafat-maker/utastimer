@@ -2246,3 +2246,6 @@ body.admin-mode{padding-bottom:0}
   .support-modal-card .modal-actions>button{min-height:50px!important;font-size:16px!important}
 }
 #adminPage .settings-card .note-details-label{margin-top:16px!important}
+
+.support-wake-warning{margin:12px auto 0;width:fit-content;max-width:92%;padding:8px 18px;border:1px solid #F3C99B;border-radius:10px;background:#FFF6EC;color:#8A4300;font-size:14px;font-weight:700;text-align:center}
+.support-wake-warning.hidden{display:none}
