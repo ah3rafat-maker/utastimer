@@ -63,6 +63,36 @@ const warn = p => p.$eval('#supportWakeWarning', e => e.offsetParent !== null);
   ok('أول لمسة بعد زوال المانع تفعّله وتخفي التنبيه', (await held(p)) === 1 && !(await warn(p))); await p.__ctx.close();
   p = await support(b, '10:30:00', 'none'); ok('متصفح لا يدعم الخاصية: يظهر التنبيه', await warn(p));
   await p.screenshot({ path: '/tmp/wake_warn.png' }); await p.__ctx.close();
+
+  console.log('— التمرير داخل القائمتين فقط، والإحصاءات ثابتة');
+  const many = Array.from({ length: 40 }, (_, i) => Object.assign(row(1, i < 30 ? '8:00 - 10:00' : '11:00 - 1:00', 'C1' + (10 + i)), { 'رمز المقرر': 'TEST' + (100 + i) }));
+  const now = at('08:40:00'), big = { 'examData/main': { rowsJson: JSON.stringify(many), rowCount: 40, updatedAt: 1, fileName: 't.xlsx' }, 'settings/config': { attendanceTime: '30' } };
+  for (let i = 0; i < 20; i++) big['supportRequests/r' + i] = { hall: 'C1' + (10 + i), type: 'chair', createdAtMs: now - (i + 1) * 60000, examEndMs: now + 36e5, acknowledged: false };
+  for (const [w, h, minHall] of [[1920, 1080, 350], [1440, 860, 240], [1366, 650, 160], [1280, 580, 110], [1024, 768, 200], [768, 1024, 150]]) {
+    p = await L.newPage(b, big, now, {}); await p.setViewport({ width: w, height: h });
+    await p.goto(L.base + '/#support', { waitUntil: 'load' }); await p.waitForSelector('#supportAccessCode', { visible: true });
+    await p.type('#supportAccessCode', 'any-code-1'); await p.keyboard.press('Enter'); await p.waitForSelector('#supportNotifications', { visible: true }); await L.sleep(1200);
+    const box = s => p.$eval(s, e => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, h: e.clientHeight, sh: e.scrollHeight, st: e.scrollTop }; });
+    const fixed = () => p.evaluate(() => ['#supportPage header', '#supportTodayCourses', '#supportPeriodStats', '#supportPeriodSelect'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().top)).join());
+    const before = await fixed(), H = await box('#supportHallStats');
+    await p.mouse.move(H.x, H.y); await p.mouse.wheel({ deltaY: 400 }); await L.sleep(350);
+    const H2 = await box('#supportHallStats'), N1 = await box('#supportNotifications');
+    await p.mouse.move(N1.x, N1.y); await p.mouse.wheel({ deltaY: 400 }); await L.sleep(350);
+    const N2 = await box('#supportNotifications'), H3 = await box('#supportHallStats');
+    await p.mouse.wheel({ deltaY: 9000 }); await L.sleep(400); await p.mouse.wheel({ deltaY: 900 }); await L.sleep(300);
+    const o = await p.evaluate(() => ({ scr: document.body.scrollTop + document.documentElement.scrollTop, over: document.body.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - innerWidth, head: Math.round(document.querySelector('#supportHallStats thead th').getBoundingClientRect().top - document.querySelector('#supportHallStats').getBoundingClientRect().top) }));
+    ok(`${w}×${h}: كل قائمة تتمرّر وحدها والإحصاءات ثابتة`, H2.st > 0 && N1.st === 0 && N2.st > 0 && H3.st === H2.st && (await fixed()) === before, JSON.stringify({ H2, N2 }));
+    ok(`${w}×${h}: الصفحة نفسها لا تتمرّر، ورأس الجدول ثابت، والقائمتان فوق شريط الحقوق`, o.scr === 0 && o.over <= 1 && o.wide <= 0 && Math.abs(o.head) <= 2 && H.bottom <= h - 40 && N1.bottom <= h - 40, JSON.stringify(o));
+    ok(`${w}×${h}: مساحة كافية لجدول القاعات`, H.h >= minHall, H.h);
+    if (w === 1440) {
+      await p.evaluate(t => window.__dbSet('supportRequests/new1', { hall: 'NEW1', type: 'chair', createdAtMs: t, examEndMs: t + 36e5, acknowledged: false }), now); await L.sleep(600);
+      ok('استدعاء جديد أثناء التمرير لأسفل: تعود القائمة لأعلى ويظهر أولًا', await p.evaluate(() => document.querySelector('#supportNotifications').scrollTop === 0 && /NEW1/.test(document.querySelector('#supportNotifications article').textContent)));
+      ok('جدول القاعات يحتفظ بموضعه عند التحديث', (await box('#supportHallStats')).st === H2.st);
+      await p.select('#supportPeriodSelect', '1'); await L.sleep(200);
+      ok('تغيير الفترة يبدأ الجدول من أوله', (await box('#supportHallStats')).st === 0);
+    }
+    await p.__ctx.close();
+  }
   await b.close(); server.close();
   console.log(`${results.length - failed}/${results.length} اختبارًا ناجحًا`); process.exit(failed ? 1 : 0);
 })().catch(e => { console.error('HARNESS ERROR', e); process.exit(2); });

@@ -1750,7 +1750,7 @@ function renderSupportPeriodSelector(todayExams){
   }).join("");
   const selectedIndex = previous && Number(previous) < supportPeriodEntriesCache.length ? Number(previous) : 0;
   select.value = String(selectedIndex);
-  select.onchange = () => renderSelectedSupportPeriod(Number(select.value || 0));
+  select.onchange = () => { renderSelectedSupportPeriod(Number(select.value || 0)); hallsBox.scrollTop = 0; };
   renderSelectedSupportPeriod(selectedIndex);
 }
 
@@ -1873,7 +1873,7 @@ function attachSupportRequestsListener(){
     if (box) box.innerHTML = rows.length ? rows.map(r => supportRequestHtml(r.id, r)).join("") : '<div class="empty-mini-stat">لا توجد إشعارات حاليًا</div>';
     const currentIds = new Set(rows.map(r => r.id));
     rows.forEach(r => {
-      if (!supportKnownRequestIds.has(r.id) && !r.acknowledged && location.hash === "#support") playBeep(2);
+      if (!supportKnownRequestIds.has(r.id) && !r.acknowledged && location.hash === "#support") { playBeep(2); if (box) box.scrollTop = 0; }   // الجديد أعلى القائمة: يظهر حتى لو كانت ممرَّرة لأسفل
     });
     supportKnownRequestIds = currentIds;
   }, handleSupportListenError);

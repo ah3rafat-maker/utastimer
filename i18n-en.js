@@ -1805,6 +1805,26 @@ window.UTASI18N_EN = [
 "Keeping the screen awake is not available on this device"
 ],
 [
+"الفترة الأولى — {}",
+"First period — {}"
+],
+[
+"الفترة الثانية — {}",
+"Second period — {}"
+],
+[
+"الفترة الثالثة — {}",
+"Third period — {}"
+],
+[
+"الفترة الرابعة — {}",
+"Fourth period — {}"
+],
+[
+"الفترة الخامسة — {}",
+"Fifth period — {}"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

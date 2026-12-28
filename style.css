@@ -2249,3 +2249,52 @@ body.admin-mode{padding-bottom:0}
 
 .support-wake-warning{margin:12px auto 0;width:fit-content;max-width:92%;padding:8px 18px;border:1px solid #F3C99B;border-radius:10px;background:#FFF6EC;color:#8A4300;font-size:14px;font-weight:700;text-align:center}
 .support-wake-warning.hidden{display:none}
+
+/* ===== v100: شاشة المتابعة بارتفاع الشاشة: الإحصاءات ثابتة، والتمرير داخل جدول القاعات وقائمة الإشعارات فقط */
+@media screen and (min-width:901px) and (min-height:560px), screen and (min-width:601px) and (min-height:900px){
+  #supportPage:not(.hidden){display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;box-sizing:border-box;overflow:hidden!important}
+  #supportPage>*{flex:0 0 auto}
+  #supportPage .support-shell{flex:1 1 0;min-height:0;width:100%;box-sizing:border-box;padding-block:16px!important;overflow:hidden!important;grid-template-rows:minmax(0,1fr)}
+  #supportPage .support-dashboard-card{height:auto!important;min-height:0!important;overflow:hidden!important;display:flex;flex-direction:column}
+  #supportPage .support-dashboard-card>*{flex:0 0 auto}
+  #supportPage #supportHallStats,#supportPage #supportNotifications{flex:1 1 0!important;min-height:0!important;max-height:none!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#9DB2CF transparent}
+  #supportPage #supportHallStats{margin-top:0}
+  #supportPage .support-hall-table thead th{position:sticky;top:0;z-index:2}
+  #supportPage .support-period-summary.compact{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+  #supportPage .support-notification{flex:0 0 auto}
+  #supportPage .support-stats-grid{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+  #supportPage .support-period-selector-row{border-top:1px solid var(--line);padding-top:10px}
+  #supportPage .support-period-selector-row h3{border-top:0;padding-top:0}
+}
+#supportHallStats:focus-visible,#supportNotifications:focus-visible{outline:3px solid rgba(11,46,107,.25);outline-offset:-3px}
+@media screen and (min-width:901px) and (min-height:560px){
+  #supportPage .support-shell{grid-template-columns:minmax(0,3fr) minmax(300px,2fr)!important}
+}
+@media screen and (min-width:601px) and (max-width:900px) and (min-height:900px){
+  #supportPage .support-shell{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,2fr) minmax(0,1fr)}
+  #supportPage .main-header.admin-main-header{grid-template-columns:auto minmax(0,1fr) auto!important;min-height:0!important;padding:8px 14px!important}
+  #supportPage .main-header>.college-logo-wrap{grid-column:1!important;grid-row:1!important}
+  #supportPage .main-header>.title-block{grid-column:2!important;grid-row:1!important;justify-self:center!important}
+  #supportPage .main-header>.header-date-wrap{grid-column:3!important;grid-row:1!important}
+  #supportPage .main-header .college-logo{max-height:56px!important;width:auto!important;max-width:210px!important}
+  #supportPage .main-header .title-block h1{font-size:17px!important}
+  #supportPage .main-header .title-block p{font-size:13px!important}
+  #supportPage .main-header .top-home-btn,#supportPage .main-header .settings-link,#supportPage .main-header .fullscreen-btn,#supportPage .main-header .hdr-btn{width:40px!important;height:40px!important;flex-basis:40px!important;border-radius:11px!important}
+  #supportPage .main-header .home-icon,#supportPage .main-header .settings-icon,#supportPage .main-header .fs-corners{width:20px!important;height:20px!important}
+}
+/* شاشات قصيرة (لابتوب): تصغير الثابت ليبقى للقائمتين مكان كافٍ */
+@media screen and (min-width:901px) and (min-height:560px) and (max-height:800px){
+  #supportPage .main-header.admin-main-header{min-height:0!important;height:88px!important;padding-block:6px!important}
+  #supportPage .main-header .college-logo{max-height:70px!important}
+  #supportPage .main-header .title-block h1{font-size:22px!important}
+  #supportPage .main-header .title-block p{font-size:14px!important;margin-top:2px!important}
+  #supportPage .support-shell{padding-block:10px!important}
+  #supportPage .support-dashboard-card{padding:12px 14px!important}
+  #supportPage .support-dashboard-card h2{margin-bottom:8px!important}
+  #supportPage .support-dashboard-card h3{margin:8px 0 6px!important}
+  #supportPage .support-stats-grid div,#supportPage .support-period-summary.compact div{padding:6px!important}
+  #supportPage .support-stats-grid strong,#supportPage .support-period-summary.compact strong{font-size:20px!important}
+  #supportPage .support-period-selector-row{margin-top:4px;align-items:center}
+  #supportPage .support-period-select-label{flex-direction:row;align-items:center}
+  #supportPage .support-period-select{height:34px!important}
+}
