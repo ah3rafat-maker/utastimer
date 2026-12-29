@@ -248,7 +248,7 @@ const settle = ms => L.sleep(ms || 500);
   await m.$eval('#noteDetailsInput', e => { e.value = 'تفاصيل معدّلة'; }); await m.select('#noteTypeSelect', 'reserve_absent'); await m.select('#noteHallSelect', '');
   await m.click('#addNoteBtn'); await settle(900);
   const upd = (await L.writes(m)).filter(x => x[0] === 'update' && x[1].startsWith('committeeNotes/'));
-  ok('التعديل يغيّر type/details/hall/updatedAtMs فقط', upd.length === 1 && subset(Object.keys(upd[0][2]), ['type', 'details', 'hall', 'entities', 'entity', 'dept', 'unit', 'entityOther', 'updatedAtMs']), JSON.stringify(upd.map(x => Object.keys(x[2]))));
+  ok('التعديل يغيّر type/details/hall/updatedAtMs فقط', upd.length === 1 && subset(Object.keys(upd[0][2]), ['type', 'details', 'hall', 'entities', 'entity', 'dept', 'unit', 'entityOther', 'updatedAtMs', 'enc', 'studentName', 'studentId', 'courseCode', 'courseName', 'place']), JSON.stringify(upd.map(x => Object.keys(x[2]))));
   // حذف بنده
   await m.evaluate(() => document.querySelector('[data-note-del]').click()); await settle(300);
   await m.click('#confirmYesBtn'); await settle(800);

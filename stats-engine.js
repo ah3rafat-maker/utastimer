@@ -298,7 +298,7 @@
   };
 
   // ------------------------------------------------------------------ ملاحظات لجنة دعم ومراقبة الامتحانات
-  E.NOTE_TYPES = { primary_absent: 'غياب مراقب أساسي', reserve_absent: 'غياب مراقب احتياطي', reserve_call: 'استدعاء احتياطي', cheating: 'حالة غش', other: 'أخرى' };
+  E.NOTE_TYPES = { primary_absent: 'غياب مراقب أساسي', reserve_absent: 'غياب مراقب احتياطي', reserve_call: 'استدعاء احتياطي', cheating: 'حالة غش', special: 'لجنة خاصة', other: 'أخرى' };
   // ---- الأقسام: مفتاح واحد لكل قسم أو وحدة، مشترك بين مقررات الأقسام والجهات المعنية بالملاحظات
   E.DEPTS = { math: 'الرياضيات', physics: 'العلوم - الفيزياء', chemistry: 'العلوم - الكيمياء', biology: 'العلوم - الأحياء', english: 'اللغة الإنجليزية', education: 'الدراسات التربوية', prep: 'الدراسات التحضيرية', support: 'المتطلبات المساندة' };
   E.SCIENCE_UNITS = { physics: 'الفيزياء', chemistry: 'الكيمياء', biology: 'الأحياء' };
@@ -347,6 +347,7 @@
       .map(n => ({
         id: n.id || '', date: n.date, day: E.dayName(n.date), periodKey: clean(n.periodKey), hall: clean(n.hall),
         type: n.type, typeLabel: E.NOTE_TYPES[n.type] || clean(n.type), details: clean(n.details), entityKeys: E.noteKeys(n), entityLabel: E.noteEntityLabel(n),
+        studentName: clean(n.studentName), studentId: clean(n.studentId), courseCode: clean(n.courseCode), courseName: clean(n.courseName), place: clean(n.place),
         authorName: clean(n.authorName) || clean(n.authorEmail), createdAtMs: Number(n.createdAtMs) || 0
       }))
       .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (periodStartOf(a.periodKey) - periodStartOf(b.periodKey)) || (a.createdAtMs - b.createdAtMs));

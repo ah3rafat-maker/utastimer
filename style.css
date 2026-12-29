@@ -2159,6 +2159,12 @@ button#earlyEndBtn.early-end-btn::before{
 .note-row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:10px 14px;border-top:1px solid #EEF2F8}
 .note-type{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:800;background:#FFF1E6;color:#B4470F;white-space:nowrap}
 .note-type.t-cheating{background:#FDE8E8;color:#9B1C1C}
+.note-type.t-special{background:#E6F4F1;color:#0F6B5F}
+.note-special{display:block}.note-locked{color:var(--muted)}
+.recovery-box{margin-top:14px;padding:14px 16px;border:1px solid #F3C99B;border-radius:12px;background:#FFF6EC;display:grid;gap:10px;justify-items:start}.recovery-box.hidden{display:none}.recovery-box .code-row{width:100%}.recovery-box input{font-size:18px;font-weight:700;letter-spacing:1px}
+.st-lock{margin:0 0 10px}
+#adminPage #studentLockBtn.hidden,#adminPage #studentKeyResetBtn.hidden,#adminPage #studentKeyCard.hidden,#adminPage #studentKeyCurWrap.hidden{display:none!important}
+#adminPage #noteSpecialWrap{margin-top:16px!important}#noteSpecialWrap.hidden,#notePlaceWrap.hidden,#noteHallWrap.hidden{display:none!important}#noteCourseCode{background:#F4F7FB}
 .note-type.t-other{background:#EEF2F8;color:#334155}
 .note-body{font-weight:600;color:var(--ink);line-height:1.7;overflow-wrap:anywhere}
 .note-meta{display:block;color:var(--muted);font-size:13px;font-weight:700}

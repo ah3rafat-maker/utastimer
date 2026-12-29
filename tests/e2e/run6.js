@@ -113,7 +113,7 @@ const REF = S.compute(S.applyFilters(refDs, { scope: 'all' }), { highAbsenceRate
   const heads = await o.$$eval('#permMatrix thead th', a => a.map(x => x.textContent.trim()));
   ok('رأس المصفوفة يضم «مساعد العميد» ومسمّيي «أخرى» المضافين', heads.includes('مساعد العميد') && heads.some(h => h.includes('مسؤول التدقيق')) && heads.some(h => h.includes(TITLE)), heads.join(' | '));
   const colsOf = async prefix => o.$$eval(`[data-perm-cb^="${prefix}"]`, a => a.map(e => e.dataset.permCb));
-  ok('عمود مساعد العميد: ست خانات (الخمس + الإدارة)', (await colsOf('asstdean_')).length === 6, JSON.stringify(await colsOf('asstdean_')));
+  ok('عمود مساعد العميد: ست خانات', (await colsOf('asstdean_')).length === 6, JSON.stringify(await colsOf('asstdean_')));
   const keyNew = staffCore.titleKeyOf('مسؤول التدقيق');
   ok('لكل مسمى وظيفي عمود بست خانات قابلة للتغيير', (await colsOf('other:' + keyNew + '_')).length === 6 && (await colsOf('other:' + TK + '_')).length === 6 || (await colsOf('other:' + keyNew + '_')).length === 6, JSON.stringify(await colsOf('other:')));
   const cbs = (pg, k) => pg.$eval(`[data-perm-cb="${k}"]`, e => ({ c: e.checked, d: e.disabled })).catch(() => null);

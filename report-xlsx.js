@@ -23,10 +23,10 @@
   const C = { blue: 'FF3959A8', indigo: 'FF29338E', orange: 'FFE66925', tint: 'FFEEF2FB', flag: 'FFFFF2E8', line: 'FFD9DFEA', muted: 'FF5B6472', ink: 'FF1B2433', white: 'FFFFFFFF' };
   const FONT = 'Arial';
   const SHEET_NAMES = { byDay: 'حسب اليوم', byDayPeriod: 'اليوم والفترة', byPeriod: 'حسب الفترة', byHall: 'القاعات', byCourse: 'المقررات', examsCompleted: 'الاختبارات المكتملة', examsRunning: 'الاختبارات الجارية', examsUpcoming: 'الاختبارات المتبقية', schedule: 'الجدول',
-    absenceDetails: 'تفاصيل الغياب', missing: 'لجان بلا تقرير', supportByType: 'الدعم - حسب النوع', supportCalls: 'الدعم - السجل', early: 'إنهاء مبكر', committeeNotesByType: 'الملاحظات - حسب النوع', committeeNotes: 'ملاحظات اللجنة' };
+    absenceDetails: 'تفاصيل الغياب', missing: 'لجان بلا تقرير', supportByType: 'الدعم - حسب النوع', supportCalls: 'الدعم - السجل', early: 'إنهاء مبكر', specialCommittees: 'اللجان الخاصة', committeeNotesByType: 'الملاحظات - حسب النوع', committeeNotes: 'ملاحظات اللجنة' };
   const ORDER = [['byDay', 'byDay'], ['byDayPeriod', 'byDayPeriod'], ['byPeriod', 'byPeriod'], ['byHall', 'byHall'], ['byCourse', 'byCourse'], ['examsCompleted', 'examsCompleted'], ['examsRunning', 'examsRunning'], ['examsUpcoming', 'examsUpcoming'], ['schedule', 'schedule'],
     ['absenceDetails', 'absenceDetails'], ['missing', 'missing'], ['support', 'supportByType'], ['support', 'supportCalls'], ['early', 'early'],
-    ['committeeNotes', 'committeeNotesByType'], ['committeeNotes', 'committeeNotes']];
+    ['committeeNotes', 'committeeNotesByType'], ['committeeNotes', 'committeeNotes'], ['committeeNotes', 'specialCommittees']];
 
   const colLetter = n => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
   const thin = { style: 'thin', color: { argb: C.line } };

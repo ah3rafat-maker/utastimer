@@ -45,24 +45,28 @@ const TITLE_KEY_RE = /^t[0-9a-f]{10}$/;   // مفتاح المسمّى الوظ�
 // اسم الدور كما يُعرض: دور «أخرى» يُعرض بمسماه الوظيفي
 function roleLabelOf(role, title){ return role === "other" ? (String(title || "").trim() || ROLE_LABELS.other) : (ROLE_LABELS[role] || ""); }
 // صلاحيات الأدوار القابلة للضبط من مدير النظام (مستند settings/permissions بمفاتيح مسطّحة مثل chair_stats).
-// ما تفرضه قواعد Firestore فعليًا: stats (قراءة بيانات الإحصائيات) و notesRead / notesWrite. أما exportPdf / exportXlsx فتحكم الواجهة فقط
+// ما تفرضه قواعد Firestore فعليًا: stats (قراءة بيانات الإحصائيات) و notesRead / notesWrite و studentData (المفتاح المقفول؛ وتلزم معها كلمة السر). أما exportPdf / exportXlsx فتحكم الواجهة فقط
 // (من يقرأ البيانات يستطيع تقنيًا تصديرها بأدواته الخاصة).
+// «لجنة خاصة» في ملاحظات اللجنة موقوفة إلى أن تُنقل البيانات إلى سيرفر الجامعة.
+// لإعادتها: أضف في firebase-config.js السطر  window.UTAS_SPECIAL_COMMITTEE = true;
+const SPECIAL_COMMITTEE = window.UTAS_SPECIAL_COMMITTEE === true;
 const PERM_ITEMS = [
   ["stats", "عرض الإحصائيات والتقارير"],
   ["exportPdf", "طباعة التقرير وتنزيله (PDF)"],
   ["exportXlsx", "تنزيل ملفات Excel و CSV"],
   ["notesRead", "عرض ملاحظات اللجنة"],
   ["notesWrite", "كتابة ملاحظات اللجنة"],
+  ...(SPECIAL_COMMITTEE ? [["studentData", "بيانات طلبة اللجان الخاصة"]] : []),
   ["manage", "إدارة النظام والحسابات والإعدادات"]   // يضبطها مدير النظام وحده؛ تفتح أقسام الإدارة وكتابة الإعدادات وحسابات الأعضاء
 ];
 const PERM_ROLE_COLS = ["deputy", "chair", "dean", "asstdean", "member"];   // أعمدة الأدوار الثابتة؛ تُضاف إليها أعمدة المسمّيات الوظيفية لدور «أخرى»
 const PERM_DEFAULTS = {   // يجب أن تطابق permDefault() في firestore.rules
-  deputy: { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 1, manage: 1 },
-  chair:  { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, manage: 0 },
-  dean:   { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, manage: 0 },
-  asstdean: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 0, manage: 0 },
-  other:  { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 0, manage: 0 },
-  member: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 1, manage: 0 }
+  deputy: { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 1, studentData: 0, manage: 1 },
+  chair:  { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, studentData: 0, manage: 0 },
+  dean:   { stats: 1, exportPdf: 1, exportXlsx: 1, notesRead: 1, notesWrite: 0, studentData: 0, manage: 0 },
+  asstdean: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 0, studentData: 0, manage: 0 },
+  other:  { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 0, studentData: 0, manage: 0 },
+  member: { stats: 0, exportPdf: 0, exportXlsx: 0, notesRead: 1, notesWrite: 1, studentData: 0, manage: 0 }
 };
 let rolePerms = {};
 let customPerms = {};   // صلاحيات المسمّيات الوظيفية (دور «أخرى»): titleKey → { title, stats, exportPdf, … }
@@ -75,6 +79,7 @@ const NOTE_TYPES = {
   reserve_absent: "غياب مراقب احتياطي",
   reserve_call: "استدعاء احتياطي",
   cheating: "حالة غش",
+  special: "لجنة خاصة",
   other: "أخرى"
 };
 const STAFF_API_PATH = "/api/staff";
@@ -314,6 +319,7 @@ function can(key){
   if (adminRole === "owner") return true;
   const pr = adminPermRole || adminRole;
   if (key === "notesRead" || key === "notesAny") return permValue(pr, "notesRead") || permValue(pr, "notesWrite");
+  if (key === "studentData") return permValue(pr, key) && (permValue(pr, "notesRead") || permValue(pr, "notesWrite"));
   if (key === "exportPdf" || key === "exportXlsx") return permValue(pr, "stats") && permValue(pr, key);
   return permValue(pr, key);
 }
@@ -2573,6 +2579,7 @@ function adminLogout(){
   rolePerms = {};
   managerFeaturesOn = false;
   committeeNotesCache = [];
+  resetStudentKeys(); paintStudentLock();
   stopHallLocksListener();
   const u = cloudAuth && cloudAuth.currentUser;
   if (u && !u.isAnonymous) cloudAuth.signOut().catch(()=>{});   // لا نُنهي جلسة لجنة الدعم المجهولة هنا
@@ -3100,6 +3107,7 @@ function initSettingsSidebar(){
     if (name === 'statistics' && window.UTASStatsUI) window.UTASStatsUI.onShow();
     if (name === 'archive-log') renderOperationLog();
     if (name === 'committee-notes') renderNotesUi();
+    if (name === 'platform') renderStudentKeyCard();
   }
   showSettingsSectionFn = showSection;
   buttons.forEach(btn => btn.addEventListener('click', () => showSection(btn.dataset.settingsSectionTarget)));
@@ -3823,6 +3831,8 @@ function onPermissionsChanged(){
   const active = document.querySelector(".settings-section.active")?.dataset.settingsSection;
   const btn = active && document.querySelector(`[data-settings-section-target="${active}"]`);
   if (showSettingsSectionFn && (!btn || btn.classList.contains("hidden"))) showSettingsSectionFn(defaultSectionForRole());
+  if (studentUnlocked && !can("studentData")) { lockStudents(); afterStudentLockChange(); }   // سُحبت الصلاحية أثناء الجلسة
+  paintStudentLock();
   if (window.UTASStatsUI) { if (can("stats")) window.UTASStatsUI.onAdminReady(); if (window.UTASStatsUI.onPermsChanged) window.UTASStatsUI.onPermsChanged(); }
   if (!permMatrixDirty) renderPermMatrix();
 }
@@ -3876,8 +3886,8 @@ function applyPermDependencies(changed){
   const notes = [];
   permColsNow().forEach(r => {
     const g = k => document.querySelector(`[data-perm-cb="${r}_${k}"]`);
-    const stats = g("stats"), pdf = g("exportPdf"), xl = g("exportXlsx"), nr = g("notesRead"), nw = g("notesWrite");
-    [stats, pdf, xl, nr, nw].forEach(c => { if (c) c.disabled = false; });
+    const stats = g("stats"), pdf = g("exportPdf"), xl = g("exportXlsx"), nr = g("notesRead"), nw = g("notesWrite"), sd = g("studentData");
+    [stats, pdf, xl, nr, nw, sd].forEach(c => { if (c) c.disabled = false; });
     const who = changed ? (changed.dataset.permCb || "") : "";
     const key = who ? who.slice(who.indexOf("_") + 1) : "";
     const mine = who && who.startsWith(r + "_");
@@ -3890,6 +3900,8 @@ function applyPermDependencies(changed){
     if (nr && nw) {
       if (mine && key === "notesRead" && !nr.checked && nw.checked) { nw.checked = false; notes.push("أُلغيت «كتابة الملاحظات» لأنها تحتاج عرضها."); }
       if (nw.checked && !nr.checked) { nr.checked = true; if (mine && key === "notesWrite") notes.push("فُعّل «عرض ملاحظات اللجنة» لأن الكتابة تحتاجه."); }
+      if (sd && mine && key === "notesRead" && !nr.checked && sd.checked) { sd.checked = false; notes.push("أُلغيت «بيانات طلبة اللجان الخاصة» لأنها تحتاج عرض الملاحظات."); }
+      if (sd && sd.checked && !nr.checked) { nr.checked = true; if (mine && key === "studentData") notes.push("فُعّل «عرض ملاحظات اللجنة» لأن بيانات الطلبة تحتاجه."); }
     }
   });
   return notes;
@@ -4133,6 +4145,7 @@ function initStaffManagement(){
   document.getElementById("staffEditRole")?.addEventListener("change", () => toggleTitleField("staffEditRole", "staffEditTitleWrap"));
   toggleTitleField("staffNewRole", "staffNewTitleWrap");
   document.getElementById("staffAddBtn")?.addEventListener("click", addStaffAccount);
+  initStudentKeyUi();
   document.getElementById("staffGenCodeBtn")?.addEventListener("click", () => { const el = document.getElementById("staffNewCode"); if (el) el.value = generateStaffCode(); });
   document.getElementById("staffEditGenBtn")?.addEventListener("click", () => { const el = document.getElementById("staffEditCode"); if (el) el.value = generateStaffCode(); });
   document.getElementById("staffEditSaveBtn")?.addEventListener("click", saveStaffEdit);
@@ -4189,6 +4202,172 @@ function fillNoteHallOptions(){
   const keep = sel.value;
   sel.innerHTML = '<option value="">— عامّ للفترة —</option>' + halls.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`).join("");
   if (keep && halls.includes(keep)) sel.value = keep;
+  fillNoteCourseOptions();
+}
+// ---- لجنة خاصة: بيانات الطالب والمقرر والمقر، وكلها إلزامية مع الملاحظات
+// الاسم والرقم والملاحظات تُشفَّر في المتصفح قبل الحفظ (note-crypto.js) في الحقل enc؛ والبقية نصّ عادي.
+const NOTE_SPECIAL_KEYS = ["enc", "courseCode", "courseName", "place"];
+const NOTE_LEGACY_PLAIN = ["studentName", "studentId"];                       // v102 فقط: تُحذف عند أول تعديل
+const STUDENT_NO_KEY = "يفعّل مدير النظام «تشفير بيانات الطلبة» من إدارة المنصة أولًا.";
+let studentPub = null, studentUnlocked = null, studentPriv = null;             // المفتاح العام، والمفتاح المفتوح (في الذاكرة فقط)، والمفتاح المقفول
+const studentPlain = new Map();                                               // enc ← البيانات المفتوحة في هذه الجلسة
+const studentKeyDoc = k => cloudDb && cloudDb.collection("private").doc(k === "pub" ? "studentKeyPublic" : "studentKeyPrivate");
+const noteStudent = n => (n && n.enc) ? (studentPlain.get(n.enc) || null) : { studentName: (n && n.studentName) || "", studentId: (n && n.studentId) || "", details: (n && n.details) || "" };
+async function loadStudentPub(){
+  try { const s = await studentKeyDoc("pub").get(); studentPub = s.exists ? s.data() : null; } catch (err) { console.error(err); }
+  return studentPub;
+}
+async function decryptNotes(notes){
+  if (!studentUnlocked) return;
+  for (const n of notes) if (n.enc && !studentPlain.has(n.enc)) { const d = await window.UTASNoteCrypto.decrypt(studentUnlocked, n.enc); if (d) studentPlain.set(n.enc, d); }
+}
+/** نسخة من الملاحظات ببياناتها المفتوحة إن فُتحت، وإلا بعلامة القفل — للإحصائيات والتقارير */
+const HIDDEN_MARK = "••••";
+function notesForReports(notes){
+  return notes.map(n => { if (!n.enc) return n; const s = noteStudent(n); return Object.assign({}, n, s || { studentName: HIDDEN_MARK, studentId: HIDDEN_MARK, details: HIDDEN_MARK }); });
+}
+function lockStudents(){ studentUnlocked = null; studentPlain.clear(); }
+function resetStudentKeys(){
+  lockStudents(); studentPub = studentPriv = null;
+  document.getElementById("studentLockModal")?.classList.add("hidden");
+  ["studentKeyCur", "studentKeyNew", "studentKeyConf", "studentKeyCode", "studentLockInput"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+  document.getElementById("studentKeyRecovery")?.classList.add("hidden");
+}
+function studentLockState(){ return { can: can("studentData") && committeeNotesCache.some(n => n.enc), open: !!studentUnlocked }; }
+function paintStudentLock(){
+  const b = document.getElementById("studentLockBtn"), st = studentLockState();
+  if (b) { b.classList.toggle("hidden", !st.can); b.textContent = st.open ? "إخفاء بيانات الطلبة" : "إظهار بيانات الطلبة"; }
+}
+async function afterStudentLockChange(){
+  await decryptNotes(committeeNotesCache);
+  renderNotesList(); paintStudentLock();
+  if (window.UTASStatsUI && window.UTASStatsUI.reloadNotes) window.UTASStatsUI.reloadNotes();
+}
+function toggleStudentLock(){
+  if (!can("studentData")) return;
+  if (studentUnlocked) { lockStudents(); afterStudentLockChange(); return; }
+  const m = document.getElementById("studentLockModal"), i = document.getElementById("studentLockInput");
+  document.getElementById("studentLockError").textContent = ""; i.value = ""; m.classList.remove("hidden"); i.focus();
+}
+async function submitStudentUnlock(){
+  const i = document.getElementById("studentLockInput"), e = document.getElementById("studentLockError"), b = document.getElementById("studentLockOkBtn");
+  if (!i.value) { e.textContent = "اكتب كلمة السر."; return; }
+  b.disabled = true; e.textContent = "";
+  try {
+    const s = await studentKeyDoc("priv").get(); studentPriv = s.exists ? s.data() : null;
+    const un = studentPriv && await window.UTASNoteCrypto.unlock(studentPriv, i.value);
+    if (!can("studentData")) return;
+    if (!un) { e.textContent = "كلمة السر غير صحيحة."; i.select(); return; }
+    studentUnlocked = un; i.value = ""; document.getElementById("studentLockModal").classList.add("hidden");
+    await afterStudentLockChange();
+  } catch (err) { console.error(err); e.textContent = "تعذر فتح البيانات. أعد المحاولة."; }
+  finally { b.disabled = false; }
+}
+// ---- بطاقة المفتاح في إدارة المنصة (مدير النظام وحده)
+function setStudentKeyStatus(msg, bad){ const el = document.getElementById("studentKeyStatus"); if (el) { el.textContent = msg || ""; el.style.color = bad ? "#B42318" : ""; } }
+async function renderStudentKeyCard(){
+  const card = document.getElementById("studentKeyCard"); if (!card) return;
+  const own = SPECIAL_COMMITTEE && sessionIsOwner(); card.classList.toggle("hidden", !own); if (!own) return;
+  await loadStudentPub();
+  const on = !!studentPub;
+  document.getElementById("studentKeyState").textContent = on ? "التشفير مفعّل." : "التشفير غير مفعّل، ولا يمكن إضافة «لجنة خاصة» قبل تفعيله.";
+  document.getElementById("studentKeyCurWrap").classList.toggle("hidden", !on);
+  document.getElementById("studentKeyResetBtn").classList.toggle("hidden", !on);
+  document.getElementById("studentKeySaveBtn").textContent = on ? "تغيير كلمة السر" : "تفعيل التشفير";
+}
+async function saveStudentKey(reset){
+  if (!sessionIsOwner()) return;
+  const NC = window.UTASNoteCrypto, cur = document.getElementById("studentKeyCur"), neu = document.getElementById("studentKeyNew"), conf = document.getElementById("studentKeyConf");
+  if (!NC || !NC.supported()) return setStudentKeyStatus("المتصفح لا يدعم التشفير. افتح الموقع عبر https بمتصفح حديث.", true);
+  if (neu.value.length < NC.MIN_PASS) { neu.focus(); return setStudentKeyStatus("كلمة السر أقل من 12 خانة.", true); }
+  if (neu.value !== conf.value) { conf.focus(); return setStudentKeyStatus("كلمتا السر غير متطابقتين.", true); }
+  const btns = ["studentKeySaveBtn", "studentKeyResetBtn"].map(id => document.getElementById(id)); btns.forEach(b => { b.disabled = true; });
+  try {
+    const s = await studentKeyDoc("priv").get(), old = s.exists ? s.data() : null, fresh = reset || !old;
+    if (reset && old && !(await showConfirmModal("لن يستطيع أحد فتح بيانات الطلبة المسجّلة سابقًا بعد إنشاء مفتاح جديد. هل تريد المتابعة؟", "مفتاح جديد", { yesText: "إنشاء مفتاح جديد", noText: "إلغاء" }))) return;
+    setStudentKeyStatus("جارٍ الحفظ…");
+    if (!fresh) {
+      const p = await NC.changePass(old, cur.value, neu.value);
+      if (!p) { cur.focus(); return setStudentKeyStatus("كلمة السر الحالية غير صحيحة.", true); }
+      await studentKeyDoc("priv").set({ ...p, updatedAtMs: Date.now() });
+      setStudentKeyStatus("تم تغيير كلمة السر. رمز الاسترداد لم يتغير.");
+    } else {
+      const k = await NC.create(neu.value), at = Date.now(), batch = cloudDb.batch();   // المفتاحان معًا أو لا شيء
+      batch.set(studentKeyDoc("priv"), { ...k.priv, updatedAtMs: at }); batch.set(studentKeyDoc("pub"), { ...k.pub, updatedAtMs: at });
+      await batch.commit();
+      lockStudents();
+      document.getElementById("studentKeyCode").value = k.recovery; document.getElementById("studentKeyRecovery").classList.remove("hidden");
+      setStudentKeyStatus("تم تفعيل التشفير.");
+    }
+    logAdminOperation("تشفير بيانات الطلبة", fresh ? "إنشاء مفتاح" : "تغيير كلمة السر");
+    [cur, neu, conf].forEach(x => { x.value = ""; });
+    await renderStudentKeyCard(); afterStudentLockChange();
+  } catch (err) {
+    console.error(err);
+    setStudentKeyStatus(err && err.code === "permission-denied" ? "رُفض الحفظ: انشر ملف قواعد Firestore الجديد أولًا." : "تعذر الحفظ. أعد المحاولة.", true);
+  } finally { btns.forEach(b => { b.disabled = false; }); }
+}
+function initStudentKeyUi(){
+  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+  on("studentKeySaveBtn", "click", () => saveStudentKey(false)); on("studentKeyResetBtn", "click", () => saveStudentKey(true));
+  on("studentKeyCopyBtn", "click", async () => { const c = document.getElementById("studentKeyCode"); try { await navigator.clipboard.writeText(c.value); } catch { c.select(); document.execCommand("copy"); } setStudentKeyStatus("تم نسخ رمز الاسترداد."); });
+  on("studentKeyDoneBtn", "click", () => { document.getElementById("studentKeyCode").value = ""; document.getElementById("studentKeyRecovery").classList.add("hidden"); setStudentKeyStatus(""); });
+  on("studentLockBtn", "click", toggleStudentLock); on("studentLockOkBtn", "click", submitStudentUnlock);
+  on("studentLockCancelBtn", "click", () => { document.getElementById("studentLockInput").value = ""; document.getElementById("studentLockModal").classList.add("hidden"); });
+  on("studentLockInput", "keydown", e => { if (e.key === "Enter") submitStudentUnlock(); });
+}
+const NOTE_ID_RE = /^[A-Za-z0-9-]{3,20}$/;
+/** مقررات الفترة المختارة بلا تكرار: [{ code, name }] */
+function noteCoursesOfPeriod(){
+  const date = document.getElementById("noteDateSelect")?.value || "", pk = document.getElementById("notePeriodSelect")?.value || "";
+  const map = new Map();
+  getAllNormalizedExams().filter(e => e.date === date && periodKeyForExam(e) === pk && e.courseCode).forEach(e => { if (!map.has(e.courseCode)) map.set(e.courseCode, e.courseName || e.courseCode); });
+  return [...map].map(([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+}
+function fillNoteCourseOptions(extra){
+  const sel = document.getElementById("noteCourseSelect");
+  if (!sel) return;
+  const keep = extra ? extra.code : sel.value, list = noteCoursesOfPeriod();
+  if (extra && !list.some(c => c.code === extra.code)) list.push(extra);      // مقرر محفوظ لم يعد في الجدول: يبقى متاحًا عند التعديل
+  const twin = n => list.filter(c => c.name === n).length > 1;                 // اسم واحد برمزين: يظهر الرمز للتمييز
+  sel.innerHTML = `<option value="">${list.length ? "اختر المقرر" : "لا توجد مقررات في هذه الفترة"}</option>` + list.map(c => `<option value="${escapeHtml(c.code)}" data-name="${escapeHtml(c.name)}" data-no-i18n>${escapeHtml(twin(c.name) ? `${c.name} (${c.code})` : c.name)}</option>`).join("");
+  sel.value = list.some(c => c.code === keep) ? keep : "";
+  syncNoteCourseCode();
+}
+function syncNoteCourseCode(){
+  const c = document.getElementById("noteCourseCode"); if (c) c.value = document.getElementById("noteCourseSelect")?.value || "";
+}
+function syncNoteTypeFields(){
+  const special = document.getElementById("noteTypeSelect")?.value === "special";
+  document.getElementById("noteSpecialWrap")?.classList.toggle("hidden", !special);
+  document.getElementById("notePlaceWrap")?.classList.toggle("hidden", !special);
+  document.getElementById("noteHallWrap")?.classList.toggle("hidden", special);   // مكانها «مقر اللجنة الخاصة»
+  const l = document.getElementById("noteDetailsLabel"); if (l) l.textContent = special ? "الملاحظات" : "التفاصيل";
+  if (special && !studentPub) loadStudentPub().then(k => { if (!k && document.getElementById("noteTypeSelect")?.value === "special") setNoteStatus(STUDENT_NO_KEY, true); });
+  const d = document.getElementById("noteDetailsInput"); if (d) d.placeholder = special ? "" : "تفاصيل البند (إلزامية عند اختيار «أخرى»)";
+}
+function setNoteSpecialFields(n, keepPlace){
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
+  const s = n ? noteStudent(n) : null, locked = !!(n && n.enc && !s);             // مشفّرة ولا تُعرض هنا: الترك فارغًا يبقيها كما هي
+  set("noteStudentName", s && s.studentName); set("noteStudentId", s && s.studentId);
+  ["noteStudentName", "noteStudentId"].forEach(id => { const el = document.getElementById(id); if (el) el.placeholder = locked ? "مشفّر — اتركه فارغًا للإبقاء عليه" : ""; });
+  if (n && n.enc) { const d = document.getElementById("noteDetailsInput"); d.value = (s && s.details) || ""; if (locked) d.placeholder = "مشفّر — اتركه فارغًا للإبقاء عليه"; }
+  if (!keepPlace) set("notePlace", n && n.place);
+  set("noteCourseSelect", "");
+  fillNoteCourseOptions(n && n.courseCode ? { code: n.courseCode, name: n.courseName || n.courseCode } : null);
+}
+// يعيد حقول اللجنة الخاصة الصالحة للحفظ، أو رسالة الخطأ
+function readNoteSpecial(details, keepEnc){
+  const v = id => sanitizeCell(document.getElementById(id)?.value || "").trim();
+  const studentName = v("noteStudentName").slice(0, 100), studentId = window.UTASStats.toWestern(v("noteStudentId")).replace(/\s+/g, "").toUpperCase(), place = v("notePlace").slice(0, 80);
+  const sel = document.getElementById("noteCourseSelect"), opt = sel && sel.selectedOptions[0];
+  if (keepEnc && !studentName && !studentId && !details && sel && sel.value && place) return { keep: true, data: { courseCode: sel.value, courseName: opt.dataset.name || sel.value, place } };
+  if (!studentName) return { error: "اكتب اسم الطالب.", focus: "#noteStudentName" };
+  if (!NOTE_ID_RE.test(studentId)) return { error: "اكتب الرقم الجامعي صحيحًا (أرقام وحروف إنجليزية).", focus: "#noteStudentId" };
+  if (!sel || !sel.value) return { error: "اختر المقرر.", focus: "#noteCourseSelect" };
+  if (!place) return { error: "اكتب مقر اللجنة الخاصة.", focus: "#notePlace" };
+  if (!details) return { error: "اكتب الملاحظات.", focus: "#noteDetailsInput" };
+  return { secret: { studentName, studentId, details }, data: { courseCode: sel.value, courseName: opt.dataset.name || sel.value, place } };
 }
 // الجهات المعنية (واحدة أو أكثر): القسم يظهر مع الأقسام الأكاديمية، والوحدة مع العلوم، والنص مع «أخرى»
 const noteChecks = id => [...document.querySelectorAll(`#${id} input:checked`)].map(x => x.value);
@@ -4230,8 +4409,9 @@ function setNoteStatus(msg, isError){
   el.textContent = msg || "";
   el.style.color = isError ? "#B42318" : "";
 }
-function resetNoteForm(){
+function resetNoteForm(keepPlace){
   editingNoteId = "";
+  setNoteSpecialFields(null, keepPlace);
   setNoteEntityFields(null);
   const d = document.getElementById("noteDetailsInput"); if (d) d.value = "";
   const btn = document.getElementById("addNoteBtn"); if (btn) btn.textContent = "إضافة بند";
@@ -4243,10 +4423,12 @@ function initNoteForm(){
   const typeSel = document.getElementById("noteTypeSelect");
   if (!typeSel) return;
   noteFormReady = true;
-  typeSel.innerHTML = Object.entries(NOTE_TYPES).map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join("");
+  typeSel.innerHTML = Object.entries(NOTE_TYPES).filter(([k]) => SPECIAL_COMMITTEE || k !== "special").map(([k, v]) => `<option value="${k}">${escapeHtml(v)}</option>`).join("");
   const fillChecks = (id, map) => { const el = document.getElementById(id); if (el) { el.innerHTML = Object.entries(map).map(([k, v]) => `<label class="check-chip"><input type="checkbox" value="${k}"><span>${escapeHtml(v)}</span></label>`).join(""); el.addEventListener("change", syncNoteEntityFields); } };
   fillChecks("noteEntityChecks", window.UTASStats.NOTE_ENTITIES); fillChecks("noteDeptChecks", window.UTASStats.NOTE_DEPTS); fillChecks("noteUnitChecks", window.UTASStats.SCIENCE_UNITS);
   syncNoteEntityFields();
+  typeSel.addEventListener("change", syncNoteTypeFields); syncNoteTypeFields();
+  document.getElementById("noteCourseSelect")?.addEventListener("change", syncNoteCourseCode);
   document.getElementById("noteDateSelect")?.addEventListener("change", fillNotePeriodOptions);
   document.getElementById("notePeriodSelect")?.addEventListener("change", fillNoteHallOptions);
   document.getElementById("addNoteBtn")?.addEventListener("click", saveNote);
@@ -4263,26 +4445,38 @@ async function saveNote(){
   const type = document.getElementById("noteTypeSelect")?.value || "";
   const details = String(document.getElementById("noteDetailsInput")?.value || "").replace(/\r\n/g, "\n").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !periodKey) return setNoteStatus("اختر اليوم والفترة أولًا.", true);
-  if (!NOTE_TYPES[type]) return setNoteStatus("اختر نوع البند.", true);
+  if (!NOTE_TYPES[type] || (type === "special" && !SPECIAL_COMMITTEE)) return setNoteStatus("اختر نوع البند.", true);
+  const editing = editingNoteId ? committeeNotesCache.find(x => x.id === editingNoteId) : null;
+  const special = type === "special" ? readNoteSpecial(details, !!(editing && editing.enc && !noteStudent(editing))) : { data: {} };
+  if (special.error) { document.querySelector(special.focus)?.focus(); return setNoteStatus(special.error, true); }
   if (type === "other" && !details) return setNoteStatus("اكتب تفاصيل البند عند اختيار «أخرى».", true);
   if (details.length > 1000) return setNoteStatus("التفاصيل أطول من 1000 حرف.", true);
   const ent = readNoteEntity();
   if (ent.error) { document.querySelector(ent.focus)?.focus(); return setNoteStatus(ent.error, true); }
   const btn = document.getElementById("addNoteBtn");
   btn.disabled = true;
+  const wasEditing = !!editingNoteId;
   try {
+    if (special.secret) {
+      const pub = await loadStudentPub();                                       // أحدث مفتاح قبل كل تشفير
+      if (!pub) return setNoteStatus(STUDENT_NO_KEY, true);
+      special.data.enc = await window.UTASNoteCrypto.encrypt(pub, special.secret);
+      studentPlain.set(special.data.enc, special.secret);                       // من أدخلها يراها في جلسته هذه فقط
+    }
+    const openDetails = type === "special" ? "" : details;
     if (editingNoteId) {
       const FV = window.firebase.firestore.FieldValue;
       const entFields = {}; ["entities", "entityOther", "entity", "dept", "unit"].forEach(k => { entFields[k] = ent.data[k] || FV.delete(); });
-      await col.doc(editingNoteId).update({ type, details, hall: hall || FV.delete(), ...entFields, updatedAtMs: Date.now() });
+      NOTE_SPECIAL_KEYS.concat(NOTE_LEGACY_PLAIN).forEach(k => { if (!(k === "enc" && special.keep)) entFields[k] = special.data[k] || FV.delete(); });
+      await col.doc(editingNoteId).update({ type, details: openDetails, hall: (type !== "special" && hall) || FV.delete(), ...entFields, updatedAtMs: Date.now() });
       setNoteStatus("تم حفظ التعديل.");
     } else {
-      const doc = { date, periodKey, type, details, ...ent.data, authorEmail: adminUserEmail, authorName: adminName, createdAtMs: Date.now() };
-      if (hall) doc.hall = hall;
+      const doc = { date, periodKey, type, details: openDetails, ...ent.data, ...special.data, authorEmail: adminUserEmail, authorName: adminName, createdAtMs: Date.now() };
+      if (hall && type !== "special") doc.hall = hall;
       await col.add(doc);
       setNoteStatus("تمت إضافة البند. يمكنك إضافة بند آخر لنفس الفترة.");
     }
-    resetNoteForm();
+    resetNoteForm(!wasEditing && type === "special");   // لجنة خاصة لعدة طلبة: المقر يبقى مكتوبًا للطالب التالي
   } catch (err) {
     console.error(err);
     setNoteStatus(err && err.code === "permission-denied" ? "رُفض الحفظ: تحقق من صلاحيتك أو أعد تسجيل الدخول." : "تعذر حفظ البند. أعد المحاولة.", true);
@@ -4294,6 +4488,7 @@ function startNotesListener(){
   notesUnsubscribe = col.onSnapshot(snap => {
     committeeNotesCache = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
     renderNotesUi();
+    if (studentUnlocked) decryptNotes(committeeNotesCache).then(renderNotesList);
   }, err => {
     console.error(err);
     const box = document.getElementById("notesList");
@@ -4310,7 +4505,7 @@ function renderNotesUi(){
     f.innerHTML = '<option value="">كل الأيام</option>' + days.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(formatNoteDate(d))}</option>`).join("");
     if (keep && days.includes(keep)) f.value = keep;
   }
-  renderNotesList();
+  renderNotesList(); paintStudentLock();
 }
 function periodStartMinutesFromKey(pk){
   const m = String(pk || "").match(/(\d{1,2}):(\d{2})/);
@@ -4334,9 +4529,10 @@ function renderNotesList(){
       ${periods.get(pk).sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)).map(n => {
         const mine = n.authorEmail === adminUserEmail;
         const canDel = mine || adminSessionActive();
+        const stu = n.type === "special" ? noteStudent(n) : null, text = n.type === "special" ? (stu ? stu.details : "") : n.details;
         return `<div class="note-row">
           <span class="note-type t-${escapeHtml(n.type)}">${escapeHtml(NOTE_TYPES[n.type] || n.type)}</span>
-          <div class="note-body">${n.details ? escapeHtml(n.details).replace(/\n/g, "<br>") : '<em>—</em>'}
+          <div class="note-body">${n.type === "special" ? `${stu ? `<span class="note-special"><b>${dataHtml(stu.studentName)}</b> <span dir="ltr">${dataHtml(stu.studentId)}</span></span>` : `<span class="note-special note-locked">بيانات الطالب مشفّرة</span>`}<span class="note-special">المقرر: ${dataHtml(`${n.courseName || ""} (${n.courseCode || ""})`)} · المقر: ${dataHtml(n.place || "")}</span>` : ""}${text ? escapeHtml(text).replace(/\n/g, "<br>") : (n.type === "special" ? "" : '<em>—</em>')}
             <span class="note-meta">${n.hall ? "القاعة: " + escapeHtml(n.hall) + " · " : ""}${window.UTASStats.noteEntityLabel(n) ? `<span>${dataHtml(window.UTASStats.noteEntityLabel(n))}</span> · ` : ""}أعدّه: ${dataHtml(n.authorName || n.authorEmail || "")}</span></div>
           <div class="note-actions">${mine ? `<button type="button" data-note-edit="${escapeHtml(n.id)}">تعديل</button>` : ""}${canDel ? `<button type="button" class="danger-btn" data-note-del="${escapeHtml(n.id)}">حذف</button>` : ""}</div>
         </div>`;
@@ -4358,6 +4554,8 @@ function beginNoteEdit(id){
   if (hallSel) { if (n.hall && ![...hallSel.options].some(o => o.value === n.hall)) hallSel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(n.hall)}">${dataHtml(n.hall)}</option>`); hallSel.value = n.hall || ""; }
   document.getElementById("noteTypeSelect").value = n.type;
   document.getElementById("noteDetailsInput").value = n.details || "";
+  syncNoteTypeFields();
+  setNoteSpecialFields(n);
   setNoteEntityFields(n);
   if (dateSel) dateSel.disabled = true;
   if (perSel) perSel.disabled = true;
@@ -4882,9 +5080,13 @@ window.UTASApp = {
     if (!c || !staffSessionActive() || !can("notesRead")) return [];
     try {
       const snap = await c.get();
-      return snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+      const notes = snap.docs.map(d => ({ id: d.id, ...(d.data() || {}) }));
+      await decryptNotes(notes);
+      return notesForReports(notes);
     } catch (err) { console.error(err); return []; }
   },
+  studentLock: () => studentLockState(),
+  toggleStudentLock: () => toggleStudentLock(),
   noteTypeLabel: t => NOTE_TYPES[t] || String(t || ""),
   noteTypes: () => ({ ...NOTE_TYPES }),
   touch: () => resetAdminInactivity(),

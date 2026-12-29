@@ -102,6 +102,10 @@
     const cs = ids.map(id => model.charts.find(c => c.id === id)).filter(Boolean).map(c => `<div class="st-chart">${H.renderChart(c)}</div>`);
     return cs.length ? `<div class="st-charts">${cs.join('')}</div>` : '';
   }
+  function studentLockHtml() {
+    const l = app.studentLock ? app.studentLock() : null;
+    return l && l.can ? `<div class="st-lock"><button type="button" class="st-btn" data-act="student-lock">${l.open ? 'إخفاء بيانات الطلبة' : 'إظهار بيانات الطلبة'}</button></div>` : '';
+  }
   function panelHtml(model) {
     const T = id => model.tables.find(t => t.id === id);
     switch (state.tab) {
@@ -115,7 +119,7 @@
       case 'examsUpcoming': return tableBlock(T('examsUpcoming'));
       case 'absence': return tableBlock(T('absenceDetails')) + tableBlock(T('missing'));
       case 'support': return tableBlock(T('supportByType')) + tableBlock(T('supportCalls')) + tableBlock(T('early'));
-      case 'notes': return tableBlock(T('committeeNotesByType')) + tableBlock(T('committeeNotes'));
+      case 'notes': return tableBlock(T('committeeNotesByType')) + tableBlock(T('committeeNotes')) + (T('specialCommittees').rows.length ? studentLockHtml() + tableBlock(T('specialCommittees')) : '');
       case 'schedule': return tableBlock(T('schedule'));
     }
     return '';
@@ -233,6 +237,9 @@
       host.style.zoom = String(have > 0 && have < need ? Math.max(0.3, have / need) : 1);
     } catch (e) { /* ignore */ }
   }
+  // Safari لا يعرف الروابط الداخلية عند الطباعة: يحوّل «#القسم» إلى عنوان الموقع. فتُنزع href هناك ويبقى الانتقال داخل المعاينة و«تنزيل PDF» بـ data-to.
+  const LINKS = 'a[data-to],a[href^="#"]', linkTo = a => a.dataset.to || a.getAttribute('href').slice(1);
+  const PRINT_BREAKS_LINKS = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
   function ovLabel(ov, text) { const el = ov.querySelector('.st-ov-pages'); if (el) el.textContent = text; }
 
   /** بعد تحميل المعاينة: انتظر الخطوط ثم وزّع الكتل على صفحات A4. */
@@ -243,10 +250,11 @@
     await Promise.race([Promise.all(Array.from(doc.images).map(i => i.decode ? i.decode().catch(() => {}) : null)), new Promise(r => setTimeout(r, 6000))]);
     const res = Pg.paginate(doc);
     // روابط المحتويات داخل المعاينة
+    if (PRINT_BREAKS_LINKS) doc.querySelectorAll('a[href^="#"]').forEach(a => { a.dataset.to = linkTo(a); a.removeAttribute('href'); a.style.cursor = 'pointer'; });
     doc.addEventListener('click', ev => {
-      const a = ev.target.closest && ev.target.closest('a[href^="#"]'); if (!a) return;
+      const a = ev.target.closest && ev.target.closest(LINKS); if (!a) return;
       ev.preventDefault();
-      const el = doc.getElementById(a.getAttribute('href').slice(1)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const el = doc.getElementById(linkTo(a)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     fitPreview(fr);
     ovLabel(ov, `${S.fmtInt(res.pages)} صفحة`);
@@ -269,8 +277,8 @@
       await Pg.fontsReady(doc);
       const imgs = [], links = pages.map(() => []);
       // روابط المحتويات: موضع كل رابط والصفحة التي يفتحها (نِسب من أبعاد الصفحة)
-      pages.forEach((pg, i) => pg.querySelectorAll('a[href^="#"]').forEach(a => {
-        const el = doc.getElementById(a.getAttribute('href').slice(1)), k = el ? pages.findIndex(p => p.contains(el)) : -1; if (k < 0) return;
+      pages.forEach((pg, i) => pg.querySelectorAll(LINKS).forEach(a => {
+        const el = doc.getElementById(linkTo(a)), k = el ? pages.findIndex(p => p.contains(el)) : -1; if (k < 0) return;
         const P0 = pg.getBoundingClientRect(), r = a.getBoundingClientRect(), T0 = pages[k].getBoundingClientRect(), t = el.getBoundingClientRect();
         links[i].push({ x: (r.left - P0.left) / P0.width, y: (r.top - P0.top) / P0.height, w: r.width / P0.width, h: r.height / P0.height, page: k, top: Math.max(0, (t.top - T0.top) / T0.height - 0.02) });
       }));
@@ -330,6 +338,7 @@
     if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
     const act = t.dataset.act;
     if (act === 'refresh') load(true);
+    else if (act === 'student-lock') app.toggleStudentLock();
     else if (act === 'reset') { state.filters = { scope: 'all', day: '', week: '', from: '', to: '', period: '', hall: '', course: '', sectionType: '', dept: '' }; state.limits = {}; recompute(); render(); }
     else if (act === 'more') { state.limits[t.dataset.id] = (state.limits[t.dataset.id] || 150) + 200; render(); }
     else if (act === 'csv' && can('exportXlsx')) {
@@ -391,6 +400,13 @@
   U.onShow = function () { if (app && app.isAdmin()) load(false); };
   U.onAdminReady = function () { if (host && host.closest('.settings-section.active')) load(false); };
   U.onDataChanged = function () { if (state.loaded && app && app.isAdmin()) { recompute(); if (host && host.offsetParent) render(); } };
+  /** بعد فتح بيانات الطلبة المشفّرة أو إخفائها */
+  U.reloadNotes = async function () {
+    if (!state.loaded || !app.getCommitteeNotes) return;
+    state.notes = await app.getCommitteeNotes().catch(() => []);
+    if (!state.loaded) return;
+    recompute(); if (host && host.offsetParent) render();
+  };
   U.onPermsChanged = function () {
     if (!visibleTabs().some(([k]) => k === state.tab)) state.tab = 'overview';
     if (host && host.offsetParent && state.loaded) render();

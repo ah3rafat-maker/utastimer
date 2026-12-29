@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=101" />
-  <link rel="stylesheet" href="stats.css?v=101" />
-  <script src="i18n-en.js?v=101"></script>
-  <script src="i18n.js?v=101"></script>
-  <link rel="stylesheet" href="admin.css?v=101" />
-  <link rel="stylesheet" href="lang-en.css?v=101" />
+  <link rel="stylesheet" href="style.css?v=104" />
+  <link rel="stylesheet" href="stats.css?v=104" />
+  <script src="i18n-en.js?v=104"></script>
+  <script src="i18n.js?v=104"></script>
+  <link rel="stylesheet" href="admin.css?v=104" />
+  <link rel="stylesheet" href="lang-en.css?v=104" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -293,14 +293,21 @@
               <div class="settings-form-grid two-cols">
                 <label>اليوم<select id="noteDateSelect"></select></label>
                 <label>الفترة<select id="notePeriodSelect"></select></label>
-                <label>القاعة (اختياري)<select id="noteHallSelect"><option value="">— عامّ للفترة —</option></select></label>
+                <label id="noteHallWrap">القاعة (اختياري)<select id="noteHallSelect"><option value="">— عامّ للفترة —</option></select></label>
                 <label>نوع البند<select id="noteTypeSelect"></select></label>
+                <label id="notePlaceWrap" class="hidden">مقر اللجنة الخاصة<input id="notePlace" type="text" maxlength="80" autocomplete="off" aria-required="true" /></label>
+              </div>
+              <div id="noteSpecialWrap" class="settings-form-grid two-cols hidden">
+                <label>اسم الطالب<input id="noteStudentName" type="text" maxlength="100" autocomplete="off" aria-required="true" /></label>
+                <label>الرقم الجامعي<input id="noteStudentId" type="text" maxlength="20" autocomplete="off" dir="ltr" spellcheck="false" aria-required="true" /></label>
+                <label>المقرر<select id="noteCourseSelect" aria-required="true"></select></label>
+                <label>رمز المقرر<input id="noteCourseCode" type="text" dir="ltr" readonly tabindex="-1" /></label>
               </div>
               <fieldset class="check-group"><legend>الجهة المعنية</legend><div id="noteEntityChecks"></div></fieldset>
               <fieldset id="noteDeptWrap" class="check-group hidden"><legend>القسم (اختياري)</legend><div id="noteDeptChecks"></div></fieldset>
               <fieldset id="noteUnitWrap" class="check-group hidden"><legend>وحدة قسم العلوم (اختياري)</legend><div id="noteUnitChecks"></div></fieldset>
               <label id="noteEntityOtherWrap" class="note-details-label hidden">حدد الجهة<input id="noteEntityOther" type="text" maxlength="80" autocomplete="off" aria-required="true" /></label>
-              <label class="note-details-label">التفاصيل<textarea id="noteDetailsInput" rows="3" maxlength="1000" placeholder="تفاصيل البند (إلزامية عند اختيار «أخرى»)"></textarea></label>
+              <label class="note-details-label"><span id="noteDetailsLabel">التفاصيل</span><textarea id="noteDetailsInput" rows="3" maxlength="1000" placeholder="تفاصيل البند (إلزامية عند اختيار «أخرى»)"></textarea></label>
               <div class="actions-row"><button id="addNoteBtn" class="primary-btn" type="button">إضافة بند</button></div>
               <p id="noteStatus" class="soft-note" role="status" aria-live="polite"></p>
             </section>
@@ -309,6 +316,7 @@
               <div class="settings-form-grid two-cols">
                 <label>تصفية باليوم<select id="notesFilterDate"><option value="">كل الأيام</option></select></label>
               </div>
+              <div class="actions-row"><button id="studentLockBtn" class="secondary-btn hidden" type="button">إظهار بيانات الطلبة</button></div>
               <div id="notesList" class="notes-list"></div>
             </section>
           </section>
@@ -352,6 +360,23 @@
                 <label>تأكيد الرمز الجديد<input id="supportConfirmCodeInput" type="password" placeholder="أعد إدخال الرمز الجديد" autocomplete="new-password" minlength="8" /></label>
               </div>
               <div class="actions-row"><button id="saveSupportCodeBtn" class="primary-btn" type="button">حفظ رمز لجنة الدعم</button></div>
+            </section>
+
+            <section id="studentKeyCard" class="admin-card settings-card compact-card hidden">
+              <h2>تشفير بيانات الطلبة</h2>
+              <p id="studentKeyState" class="soft-note"></p>
+              <div class="settings-form-grid two-cols">
+                <label id="studentKeyCurWrap" class="hidden">كلمة السر الحالية أو رمز الاسترداد<input id="studentKeyCur" type="password" autocomplete="off" maxlength="128" dir="ltr" /></label>
+                <label>كلمة السر الجديدة (12 خانة على الأقل)<input id="studentKeyNew" type="password" autocomplete="new-password" maxlength="128" dir="ltr" /></label>
+                <label>تأكيد كلمة السر<input id="studentKeyConf" type="password" autocomplete="new-password" maxlength="128" dir="ltr" /></label>
+              </div>
+              <div class="actions-row"><button id="studentKeySaveBtn" class="primary-btn" type="button">تفعيل التشفير</button><button id="studentKeyResetBtn" class="danger-btn hidden" type="button">مفتاح جديد</button></div>
+              <p id="studentKeyStatus" class="soft-note" role="status" aria-live="polite"></p>
+              <div id="studentKeyRecovery" class="recovery-box hidden">
+                <b>رمز الاسترداد — يظهر مرة واحدة فقط</b>
+                <span class="code-row"><input id="studentKeyCode" type="text" readonly dir="ltr" aria-label="رمز الاسترداد" /><button id="studentKeyCopyBtn" class="secondary-btn" type="button">نسخ</button></span>
+                <button id="studentKeyDoneBtn" class="secondary-btn" type="button">حفظته في مكان آمن</button>
+              </div>
             </section>
 
             <section class="admin-card settings-card" id="reportSettingsCard">
@@ -527,6 +552,14 @@
       </div>
     </div>
   </div>
+  <div id="studentLockModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="studentLockTitle">
+    <div class="modal-card">
+      <h2 id="studentLockTitle">إظهار بيانات الطلبة</h2>
+      <div class="settings-form-grid"><label>كلمة السر أو رمز الاسترداد<input id="studentLockInput" type="password" autocomplete="off" maxlength="128" dir="ltr" /></label></div>
+      <p id="studentLockError" class="soft-note login-error" role="alert"></p>
+      <div class="modal-actions"><button id="studentLockOkBtn" class="primary-btn" type="button">إظهار</button><button id="studentLockCancelBtn" class="secondary-btn" type="button">إلغاء</button></div>
+    </div>
+  </div>
   <div id="confirmModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
     <div class="modal-card">
       <h2 id="confirmModalTitle">تأكيد</h2>
@@ -544,16 +577,17 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=101"></script>
+  <script src="firebase-config.js?v=104"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="stats-engine.js?v=101"></script>
-  <script src="report-model.js?v=101"></script>
-  <script src="report-html.js?v=101"></script>
-  <script src="report-paginate.js?v=101"></script>
-  <script src="pdf-writer.js?v=101"></script>
-  <script src="report-xlsx.js?v=101"></script>
-  <script src="stats-ui.js?v=101"></script>
-  <script src="course-depts.js?v=101"></script>
-  <script src="app.js?v=101"></script>
+  <script src="note-crypto.js?v=104"></script>
+  <script src="stats-engine.js?v=104"></script>
+  <script src="report-model.js?v=104"></script>
+  <script src="report-html.js?v=104"></script>
+  <script src="report-paginate.js?v=104"></script>
+  <script src="pdf-writer.js?v=104"></script>
+  <script src="report-xlsx.js?v=104"></script>
+  <script src="stats-ui.js?v=104"></script>
+  <script src="course-depts.js?v=104"></script>
+  <script src="app.js?v=104"></script>
 </body>
 </html>

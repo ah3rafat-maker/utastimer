@@ -1885,6 +1885,230 @@ window.UTASI18N_EN = [
 "Summer {}"
 ],
 [
+"لجنة خاصة",
+"Special committee"
+],
+[
+"اللجان الخاصة",
+"Special committees"
+],
+[
+"اسم الطالب",
+"Student name"
+],
+[
+"الرقم الجامعي",
+"Student ID"
+],
+[
+"مقر اللجنة الخاصة",
+"Special committee venue"
+],
+[
+"المقر",
+"Venue"
+],
+[
+"المقر:",
+"Venue:"
+],
+[
+"المقرر:",
+"Course:"
+],
+[
+"اختر المقرر",
+"Select the course"
+],
+[
+"لا توجد مقررات في هذه الفترة",
+"No courses in this period"
+],
+[
+"الملاحظات",
+"Notes"
+],
+[
+"اكتب اسم الطالب.",
+"Enter the student name."
+],
+[
+"اكتب الرقم الجامعي صحيحًا (أرقام وحروف إنجليزية).",
+"Enter a valid student ID (digits and English letters)."
+],
+[
+"اختر المقرر.",
+"Select the course."
+],
+[
+"اكتب مقر اللجنة الخاصة.",
+"Enter the special committee venue."
+],
+[
+"اكتب الملاحظات.",
+"Enter the notes."
+],
+[
+"تشفير بيانات الطلبة",
+"Student data encryption"
+],
+[
+"كلمة السر الحالية أو رمز الاسترداد",
+"Current passphrase or recovery code"
+],
+[
+"كلمة السر الجديدة (12 خانة على الأقل)",
+"New passphrase (at least 12 characters)"
+],
+[
+"تأكيد كلمة السر",
+"Confirm passphrase"
+],
+[
+"تفعيل التشفير",
+"Turn on encryption"
+],
+[
+"تغيير كلمة السر",
+"Change passphrase"
+],
+[
+"مفتاح جديد",
+"New key"
+],
+[
+"رمز الاسترداد — يظهر مرة واحدة فقط",
+"Recovery code — shown only once"
+],
+[
+"رمز الاسترداد",
+"Recovery code"
+],
+[
+"نسخ",
+"Copy"
+],
+[
+"حفظته في مكان آمن",
+"I have saved it somewhere safe"
+],
+[
+"إظهار بيانات الطلبة",
+"Show student data"
+],
+[
+"إخفاء بيانات الطلبة",
+"Hide student data"
+],
+[
+"كلمة السر أو رمز الاسترداد",
+"Passphrase or recovery code"
+],
+[
+"اكتب كلمة السر.",
+"Enter the passphrase."
+],
+[
+"كلمة السر غير صحيحة.",
+"Incorrect passphrase."
+],
+[
+"تعذر فتح البيانات. أعد المحاولة.",
+"Could not open the data. Try again."
+],
+[
+"التشفير مفعّل.",
+"Encryption is on."
+],
+[
+"التشفير غير مفعّل، ولا يمكن إضافة «لجنة خاصة» قبل تفعيله.",
+"Encryption is off; a “Special committee” item cannot be added until it is on."
+],
+[
+"المتصفح لا يدعم التشفير. افتح الموقع عبر https بمتصفح حديث.",
+"This browser does not support encryption. Open the site over https in a modern browser."
+],
+[
+"كلمة السر أقل من 12 خانة.",
+"The passphrase is shorter than 12 characters."
+],
+[
+"كلمتا السر غير متطابقتين.",
+"The passphrases do not match."
+],
+[
+"لن يستطيع أحد فتح بيانات الطلبة المسجّلة سابقًا بعد إنشاء مفتاح جديد. هل تريد المتابعة؟",
+"No one will be able to open previously recorded student data after a new key is created. Continue?"
+],
+[
+"إنشاء مفتاح جديد",
+"Create a new key"
+],
+[
+"كلمة السر الحالية غير صحيحة.",
+"The current passphrase is incorrect."
+],
+[
+"تم تغيير كلمة السر. رمز الاسترداد لم يتغير.",
+"Passphrase changed. The recovery code is unchanged."
+],
+[
+"تم تفعيل التشفير.",
+"Encryption turned on."
+],
+[
+"رُفض الحفظ: انشر ملف قواعد Firestore الجديد أولًا.",
+"Save refused: publish the new Firestore rules file first."
+],
+[
+"تم نسخ رمز الاسترداد.",
+"Recovery code copied."
+],
+[
+"يفعّل مدير النظام «تشفير بيانات الطلبة» من إدارة المنصة أولًا.",
+"The system administrator must first turn on “Student data encryption” in Platform management."
+],
+[
+"مشفّر — اتركه فارغًا للإبقاء عليه",
+"Encrypted — leave blank to keep it"
+],
+[
+"بيانات الطالب مشفّرة",
+"Student data is encrypted"
+],
+[
+"إنشاء مفتاح",
+"Key created"
+],
+[
+"جارٍ الحفظ…",
+"Saving…"
+],
+[
+"تعذر الحفظ. أعد المحاولة.",
+"Could not save. Try again."
+],
+[
+"بيانات طلبة اللجان الخاصة",
+"Special-committee student data"
+],
+[
+"أُلغيت «بيانات طلبة اللجان الخاصة» لأنها تحتاج عرض الملاحظات.",
+"“Special-committee student data” was turned off because it requires viewing notes."
+],
+[
+"فُعّل «عرض ملاحظات اللجنة» لأن بيانات الطلبة تحتاجه.",
+"“View committee notes” was turned on because student data requires it."
+],
+[
+"منهجية الحساب وبيانات التقرير",
+"Methodology and report details"
+],
+[
+"ملاحظات الجودة وبيانات التقرير",
+"Data quality and report details"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

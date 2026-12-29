@@ -140,7 +140,7 @@ service cloud.firestore {
     // يجب أن تحوي المفاتيح العشرين الأساسية بقيم منطقية فقط؛ ومفاتيح *_manage ومفاتيح «مساعد العميد» (asstdean_*) والخريطة custom (دور «أخرى» بمسمّياته) اختيارية
     // توافقًا مع مستند محفوظ سابقًا. الكتابة لمدير النظام (Google) وحده.
     function validPerms(d) {
-      return d.keys().hasOnly(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite', 'deputy_manage', 'chair_manage', 'dean_manage', 'member_manage', 'asstdean_stats', 'asstdean_exportPdf', 'asstdean_exportXlsx', 'asstdean_notesRead', 'asstdean_notesWrite', 'asstdean_manage', 'custom', 'updatedAtMs', 'updatedBy'])
+      return d.keys().hasOnly(['deputy_studentData', 'chair_studentData', 'dean_studentData', 'asstdean_studentData', 'member_studentData', 'deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite', 'deputy_manage', 'chair_manage', 'dean_manage', 'member_manage', 'asstdean_stats', 'asstdean_exportPdf', 'asstdean_exportXlsx', 'asstdean_notesRead', 'asstdean_notesWrite', 'asstdean_manage', 'custom', 'updatedAtMs', 'updatedBy'])
         && d.keys().hasAll(['deputy_stats', 'deputy_exportPdf', 'deputy_exportXlsx', 'deputy_notesRead', 'deputy_notesWrite', 'chair_stats', 'chair_exportPdf', 'chair_exportXlsx', 'chair_notesRead', 'chair_notesWrite', 'dean_stats', 'dean_exportPdf', 'dean_exportXlsx', 'dean_notesRead', 'dean_notesWrite', 'member_stats', 'member_exportPdf', 'member_exportXlsx', 'member_notesRead', 'member_notesWrite'])
         && d.deputy_stats is bool && d.deputy_exportPdf is bool && d.deputy_exportXlsx is bool && d.deputy_notesRead is bool && d.deputy_notesWrite is bool && d.chair_stats is bool && d.chair_exportPdf is bool && d.chair_exportXlsx is bool && d.chair_notesRead is bool && d.chair_notesWrite is bool && d.dean_stats is bool && d.dean_exportPdf is bool && d.dean_exportXlsx is bool && d.dean_notesRead is bool && d.dean_notesWrite is bool && d.member_stats is bool && d.member_exportPdf is bool && d.member_exportXlsx is bool && d.member_notesRead is bool && d.member_notesWrite is bool
         && (!('deputy_manage' in d) || d.deputy_manage is bool)
@@ -153,6 +153,11 @@ service cloud.firestore {
         && (!('asstdean_notesRead' in d) || d.asstdean_notesRead is bool)
         && (!('asstdean_notesWrite' in d) || d.asstdean_notesWrite is bool)
         && (!('asstdean_manage' in d) || d.asstdean_manage is bool)
+        && (!('deputy_studentData' in d) || d.deputy_studentData is bool)
+        && (!('chair_studentData' in d) || d.chair_studentData is bool)
+        && (!('dean_studentData' in d) || d.dean_studentData is bool)
+        && (!('asstdean_studentData' in d) || d.asstdean_studentData is bool)
+        && (!('member_studentData' in d) || d.member_studentData is bool)
         && (!('custom' in d) || (d.custom is map && d.custom.size() <= 40))
         && (!('updatedAtMs' in d) || d.updatedAtMs is number)
         && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 254));
@@ -195,7 +200,8 @@ service cloud.firestore {
       allow update: if canWriteNotes() && resource.data.authorEmail == myEmail()
         && validNote(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['type', 'details', 'hall', 'entities', 'entity', 'dept', 'unit', 'entityOther', 'updatedAtMs'])
+             .hasOnly(['type', 'details', 'hall', 'entities', 'entity', 'dept', 'unit', 'entityOther', 'updatedAtMs',
+                       'enc', 'courseCode', 'courseName', 'place', 'studentName', 'studentId'])
         && nearNow(request.resource.data.updatedAtMs, 900000, 900000);
       allow delete: if (canWriteNotes() && resource.data.authorEmail == myEmail()) || isManager();
     }
@@ -225,15 +231,30 @@ service cloud.firestore {
               : !('entityOther' in d));
     }
 
+    // لجنة خاصة: اسم الطالب ورقمه والملاحظات تصل مشفّرة فقط في enc (note-crypto.js)، ولا يُقبل حفظها نصًّا مقروءًا.
+    function validNoteSpecial(d) {
+      return d.type == 'special'
+        ? (d.keys().hasAll(['enc', 'courseCode', 'courseName', 'place'])
+            && !('hall' in d)
+            && okStr(d.enc, 9000) && d.enc.matches('^v1[.][0-9a-f]{8}[.][A-Za-z0-9+/=.]+$')
+            && okStr(d.courseCode, 300) && d.courseCode.size() > 0
+            && okStr(d.courseName, 300) && d.courseName.size() > 0
+            && okStr(d.place, 80) && d.place.size() > 0
+            && d.details == '')
+        : !d.keys().hasAny(['enc', 'courseCode', 'courseName', 'place']);
+    }
+
     function validNote(d) {
       return d.keys().hasOnly(['date', 'periodKey', 'hall', 'type', 'details', 'authorEmail',
-                               'authorName', 'createdAtMs', 'updatedAtMs', 'entities', 'entity', 'dept', 'unit', 'entityOther'])
+                               'authorName', 'createdAtMs', 'updatedAtMs', 'entities', 'entity', 'dept', 'unit', 'entityOther',
+                               'enc', 'courseCode', 'courseName', 'place'])
         && validNoteEntity(d)
+        && validNoteSpecial(d)
         && d.keys().hasAll(['date', 'periodKey', 'type', 'details', 'authorEmail', 'authorName', 'createdAtMs'])
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && okStr(d.periodKey, 24) && d.periodKey.size() > 0
         && okStr(d.get('hall', ''), 40)
-        && d.type in ['primary_absent', 'reserve_absent', 'reserve_call', 'cheating', 'other']
+        && d.type in ['primary_absent', 'reserve_absent', 'reserve_call', 'cheating', 'special', 'other']
         && okStr(d.details, 1000)
         && (d.type != 'other' || d.details.size() > 0)
         && okStr(d.authorEmail, 254)
@@ -249,6 +270,26 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['codeHash', 'updatedAt', 'updatedBy'])
         && request.resource.data.codeHash is string
         && request.resource.data.codeHash.matches('^[0-9a-f]{64}$');
+      allow list, delete: if false;
+    }
+
+    // مفتاح بيانات الطلبة: العام يقفل فقط ويقرؤه أعضاء اللجنة، والخاص مقفول بكلمة سر ولا يقرؤه إلا مدير النظام
+    // ومن منحه صلاحية «بيانات طلبة اللجان الخاصة» (وتلزمه كلمة السر أيضًا ليفتحه).
+    match /private/studentKeyPublic {
+      allow get: if canReadNotes();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['keyId', 'publicKey', 'updatedAtMs'])
+        && request.resource.data.keyId is string && request.resource.data.keyId.matches('^[0-9a-f]{8}$')
+        && okStr(request.resource.data.publicKey, 2000) && request.resource.data.publicKey.size() > 300;
+      allow list, delete: if false;
+    }
+    match /private/studentKeyPrivate {
+      allow get: if isOwner() || hasPerm('studentData');
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['keyId', 'pwWrap', 'rcWrap', 'updatedAtMs'])
+        && request.resource.data.keyId is string && request.resource.data.keyId.matches('^[0-9a-f]{8}$')
+        && okStr(request.resource.data.pwWrap, 6000) && request.resource.data.pwWrap.size() > 1000
+        && okStr(request.resource.data.rcWrap, 6000) && request.resource.data.rcWrap.size() > 1000;
       allow list, delete: if false;
     }
 

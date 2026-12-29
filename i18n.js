@@ -112,7 +112,7 @@
   function deep(x) {
     if (lang !== 'en') return x;
     // مفاتيح تحمل بيانات أدخلها المستخدم (أسماء مقررات وأشخاص وقاعات ونصوص حرّة) فلا تُترجم
-    const KEEP = { courseName: 1, name: 1, generatedBy: 1, detail: 1, teacherReason: 1, message: 1, hall: 1, courses: 1, issuer: 1, chair: 1, deputy: 1, other: 1 };
+    const KEEP = { courseName: 1, name: 1, generatedBy: 1, detail: 1, teacherReason: 1, message: 1, hall: 1, courses: 1, issuer: 1, chair: 1, deputy: 1, other: 1, studentName: 1, studentId: 1, place: 1, details: 1 };
     const go = (v, k) => {
       if (k && KEEP[k]) return v;
       if (typeof v === 'string') return tr(v);

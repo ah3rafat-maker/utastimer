@@ -328,7 +328,7 @@ ${land ? `
     return `<section class="blk"${split} id="${id}" data-title="${esc(t.title)}">${short ? `<div class="sec plain" data-head><i></i><h2>${esc(t.title)}</h2><div class="ln"></div></div>` : `<h3 data-head>${esc(t.title)}</h3>`}${t.note ? `<p class="note" data-head>${esc(t.note)}</p>` : ''}${renderTable(t)}</section>`;
   }
 
-  // أقسام التقرير الرئيسية وما يندرج تحتها
+  // أقسام التقرير الرئيسية وما يندرج تحتها، والعنوان البديل حين لا يضم القسم إلا بعض بنوده
   H.GROUPS = [
     ['الملخص التنفيذي', ['summary']],
     ['مؤشرات الغياب', ['charts']],
@@ -336,9 +336,9 @@ ${land ? `
     ['حالة الاختبارات', ['examsCompleted', 'examsRunning', 'examsUpcoming']],
     ['جدول الامتحانات', ['schedule']],
     ['تفاصيل الغياب', ['absenceDetails', 'missing']],
-    ['الاستدعاءات والإنهاء المبكر', ['support', 'early']],
+    ['الاستدعاءات والإنهاء المبكر', ['support', 'early'], { support: 'استدعاءات لجنة الدعم', early: 'إنهاء الاختبار المبكر' }],
     ['ملاحظات اللجنة', ['committeeNotes']],
-    ['جودة البيانات ومنهجية الحساب', ['notes', 'method', 'info']]
+    ['جودة البيانات ومنهجية الحساب', ['notes', 'method', 'info'], { info: 'بيانات التقرير', 'method,info': 'منهجية الحساب وبيانات التقرير', 'notes,info': 'ملاحظات الجودة وبيانات التقرير' }]
   ];
 
   H.render = function (model, opts) {
@@ -394,7 +394,8 @@ ${land ? `
     const short = !!model.fileTag;   // تقرير جدول واحد: الغلاف ثم الجدول، بلا محتويات ولا صفحة أخيرة
     const blocks = [], toc = [];
     let no = 0;
-    H.GROUPS.forEach(([title, keys]) => {
+    H.GROUPS.forEach(([full, keys, partial]) => {
+      const title = (partial && partial[keys.filter(k => on[k] || k === 'info').join()]) || full;
       const inner = [], subs = [];
       keys.forEach(key => {
         if (!on[key] && key !== 'info') return;
@@ -408,6 +409,8 @@ ${land ? `
       const id = 's-' + no;
       // عنوان القسم داخل أول كتلة فيه: لا يبقى وحده أسفل الصفحة
       if (!short) inner[0] = inner[0].replace(/^(<section[^>]*>)/, `$1<div class="sec" id="${id}" data-head><div class="no"><i></i>${no}</div><h2>${esc(title)}</h2><div class="ln"></div></div>`);
+      // قسم من بند واحد بالاسم نفسه: لا يتكرر العنوان
+      if (!short) inner[0] = inner[0].replace(`<h3>${esc(title)}</h3>`, '').replace(`<h3 data-head>${esc(title)}</h3>`, '');
       blocks.push(...inner);
       toc.push([no, title, id, subs.length > 1 ? subs : []]);
     });

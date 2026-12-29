@@ -262,7 +262,11 @@
     T_.push(table('committeeNotes', 'ملاحظات لجنة دعم ومراقبة الامتحانات', 'مرتبة حسب اليوم ثم الفترة، مع الجهة المعنية بكل بند.', [
       col('date', 'التاريخ', 'date'), col('day', 'اليوم'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('hall', 'القاعة'),
       col('typeLabel', 'نوع البند'), col('details', 'التفاصيل', 'text', { wide: true }), col('entityLabel', 'الجهة المعنية')
-    ], cNotes.map(n => Object.assign({}, n, { hall: n.hall || 'الفترة كلها', details: n.details || '—', entityLabel: n.entityLabel || '—' })), { section: 'committeeNotes' }));
+    ], cNotes.filter(n => n.type !== 'special').map(n => Object.assign({}, n, { hall: n.hall || 'الفترة كلها', details: n.details || '—', entityLabel: n.entityLabel || '—' })), { section: 'committeeNotes' }));
+    T_.push(table('specialCommittees', 'اللجان الخاصة', '', [
+      col('date', 'التاريخ', 'date'), col('periodKey', 'الفترة', 'text', { ltr: true }), col('studentName', 'اسم الطالب'), col('studentId', 'الرقم الجامعي', 'text', { ltr: true }),
+      col('courseCode', 'الرمز', 'text', { ltr: true }), col('courseName', 'اسم المقرر'), col('place', 'المقر'), col('details', 'الملاحظات'), col('entityLabel', 'الجهة المعنية')
+    ], cNotes.filter(n => n.type === 'special').map(n => Object.assign({}, n, { entityLabel: n.entityLabel || '—' })), { section: 'committeeNotes' }));
 
     if (!A) for (let i = T_.length - 1; i >= 0; i--) if (M.ABSENCE_ONLY_SECTIONS.includes(T_[i].id)) T_.splice(i, 1);
     T_.forEach(t => { if (!t.section) t.section = t.id; });
