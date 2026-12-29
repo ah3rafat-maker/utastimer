@@ -262,7 +262,7 @@ const REF = S.compute(S.applyFilters(refDs, { scope: 'all' }), { highAbsenceRate
   await s.click('[data-tab="examsUpcoming"]'); await settle(250);
   await s.click('.st-panel [data-act="tp"]');
   await s.waitForSelector('.st-frame', { visible: true, timeout: 15000 }); await settle(1200);
-  const pv = await s.$eval('.st-frame', f => ({ html: f.srcdoc, text: f.contentDocument.body.innerText, tables: f.contentDocument.querySelectorAll('section.blk > h2').length }));
+  const pv = await s.$eval('.st-frame', f => ({ html: f.srcdoc, text: f.contentDocument.body.innerText, tables: f.contentDocument.querySelectorAll('section.blk[id^="t-"]:not(#t-info)').length }));
   ok('معاينة PDF لتبويب «الاختبارات المتبقية»: جدول واحد بعنوانه', /الاختبارات المتبقية/.test(pv.text) && !/الاختبارات المكتملة|الاختبارات الجارية/.test(pv.text.replace(/الاختبارات المتبقية/g, '')) && pv.tables === 1, `blocks=${pv.tables}`);
   ok('معاينة الاختبارات لا تذكر الغياب', !ARABIC_ABSENCE.test(pv.text), pv.text.match(/.{0,30}(غياب|الغياب).{0,30}/g) + '');
   await s.click('[data-ov="close"]'); await settle(200);

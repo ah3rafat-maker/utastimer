@@ -25,7 +25,7 @@ function buildHtml(presetKey, extra) {
   d.exams.slice(0, 40).forEach((e, i) => rawNotes.push({ id: 'n' + i, date: e.date, periodKey: `${e.period.startText} - ${e.period.endText}`, hall: i % 3 ? e.hall : '', type: types[i % types.length], details: i % 5 === 0 ? '' : 'تفاصيل البند رقم ' + i + ' — تم استدعاء مراقب احتياطي وتغطية القاعة خلال دقائق دون تأخير في بدء الاختبار.', authorName: i % 2 ? 'د. أحمد عرفات حسن' : 'أ. سالم الراشدي', createdAtMs: 1760000000000 + i * 1000 }));
   const notes = S.filterNotes(rawNotes, fds);
   const fp = M.fingerprintOf(out, filters);
-  const meta = { term: 'الفصل الدراسي الأول — العام الأكاديمي 2026/2027', reportNo: 'UTAS-20261216-' + fp.slice(0, 4), generatedAt: '16/12/2026 12:00',
+  const meta = { termCover: 'فصل الخريف 2026', termYear: 'خريف 2026 - 2027', term: 'الفصل الدراسي الأول — العام الأكاديمي 2026/2027', reportNo: 'UTAS-20261216-' + fp.slice(0, 4), generatedAt: '16/12/2026 12:00',
     generatedBy: 'د. أحمد عرفات حسن', scopeText: M.describeScope(filters, fds.range), lastUpdate: '12/12/2026 21:10', attendanceMinutes: 30, fingerprint: fp,
     signers: [{ role: 'أعدّه', name: 'د. أحمد عرفات حسن', title: '' }, { role: 'راجعه', name: 'د. نائب الرئيس', title: 'نائب رئيس لجنة دعم ومراقبة الامتحانات' }, { role: 'اعتمده', name: 'د. اسم رئيس اللجنة', title: 'رئيس لجنة دعم ومراقبة الامتحانات' }] };
   const pr = M.PRESETS[presetKey];
@@ -54,9 +54,12 @@ function buildHtml(presetKey, extra) {
       return {
         n: r.pages, land,
         dims: pages.map(p => [Math.round(p.getBoundingClientRect().width), Math.round(p.getBoundingClientRect().height)]),
-        overflow: pages.map((p, i) => { const b = p.querySelector('.page-body'); return b.scrollHeight - b.clientHeight; }),
-        empty: pages.map((p, i) => p.querySelector('.page-body').childElementCount === 0 ? i + 1 : 0).filter(Boolean),
-        headLines: [...pages].map(p => [p.querySelector('.rt1')?.textContent, p.querySelector('.rt2')?.textContent]),
+        overflow: pages.map(p => { const b = p.querySelector('.page-body') || p; return b.scrollHeight - b.clientHeight; }),
+        empty: pages.map((p, i) => (p.querySelector('.page-body') || p).childElementCount === 0 ? i + 1 : 0).filter(Boolean),
+        gaps: pages.filter(p => p.querySelector('.page-body') && !p.classList.contains('toc-page')).map(p => { const b = p.querySelector('.page-body'); return Math.round((b.getBoundingClientRect().bottom - b.lastElementChild.getBoundingClientRect().bottom) / 3.7795); }),
+        full: pages.map(p => p.classList.contains('full')), toc: [...document.querySelectorAll('.toc a')].map(a => { const t = document.getElementById(a.getAttribute('href').slice(1)); return [a.querySelector('.p').textContent, String(pages.findIndex(p => p.contains(t)) + 1)]; }),
+        headLines: pages.filter(p => !p.classList.contains('full')).map(p => p.querySelector('.run-head .rt')?.textContent),
+        foots: pages.filter(p => !p.classList.contains('full')).map(p => p.querySelector('.run-foot span').textContent), cover: document.querySelector('.cover h1')?.textContent,
         pn: pages.map(p => p.querySelector('.pn')?.textContent.replace(/\s+/g, ' ')),
         contCaps: [...document.querySelectorAll('.cont-cap')].map(c => c.textContent),
         // كل جدول متجزئ يبدأ كل جزء منه برأس الجدول
@@ -72,8 +75,12 @@ function buildHtml(presetKey, extra) {
     ok(res.dims.every(([w, h]) => res.land ? (Math.abs(mm(w) - 297) < 1 && Math.abs(mm(h) - 209.6) < 1) : (Math.abs(mm(w) - 210) < 1 && Math.abs(mm(h) - 296.6) < 1)), key + ': كل الصفحات A4 ' + (res.land ? 'عرضي' : 'طولي') + ' ' + JSON.stringify(res.dims[0]));
     ok(res.overflow.every(o => o <= 1), key + ': لا فيض في أي صفحة ' + JSON.stringify(res.overflow.filter(o => o > 1)));
     ok(res.empty.length === 0, key + ': لا صفحات فارغة');
-    ok(res.headLines.every(([a, b]) => a === 'لجنة دعم ومراقبة الامتحانات' && b === model.title), key + ': الترويسة سطران (لجنة الدعم / عنوان التقرير)');
-    ok(res.pn.every((t, i) => t === `صفحة ${i + 1} من ${res.n}`), key + ': ترقيم الصفحات صحيح ' + res.pn[0]);
+    ok(res.headLines.every(t => t === model.title) && res.cover === model.title, key + ': عنوان التقرير على الغلاف وفي ترويسة كل صفحة');
+    ok(res.foots.every(t => t === 'لجنة دعم ومراقبة الامتحانات - فصل الخريف 2026'), key + ': التذييل: اللجنة والفصل ' + res.foots[0]);
+    ok(res.full[0] && res.full[res.n - 1] && res.full.filter(Boolean).length === 2, key + ': غلاف في البداية وصفحة ختامية');
+    ok(res.toc.length > 0 && res.toc.every(([a, b]) => a === b && Number(a) > 2), key + ': أرقام المحتويات وروابطها صحيحة ' + JSON.stringify(res.toc.filter(([a, b]) => a !== b)));
+    ok(res.gaps.slice(0, -1).every(g => g <= 35), key + ': لا فراغات كبيرة ' + res.gaps.join(' '));
+    ok(res.pn.every((t, i) => res.full[i] ? t === undefined : t === `صفحة ${i + 1} من ${res.n}`), key + ': ترقيم الصفحات صحيح ' + res.pn[1]);
     ok(res.tablesWithoutHead === 0, key + ': كل جدول له رأس');
     ok(!/كلية|جامعة|منصة مؤقت/.test(res.text), key + ': لا اسم كلية/جامعة/منصة في التقرير');
     ok(!/الصفوف\s*[\d,٠-٩]+/.test(res.text), key + ': لا ذكر لعدد الصفوف في نطاق التقرير');

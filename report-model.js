@@ -27,7 +27,7 @@
       sections: { summary: 1, examsCompleted: 1, examsRunning: 1, examsUpcoming: 1, method: 1 } },
     committee: { label: 'تقرير ملاحظات لجنة دعم ومراقبة الامتحانات', hint: 'بنود الملاحظات حسب اليوم والفترة مع الجهة المعنية', orientation: 'portrait',
       sections: { committeeNotes: 1, method: 1 } },
-    full: { label: 'التقرير الشامل', hint: 'كل الأقسام', orientation: 'landscape',
+    full: { label: 'التقرير الشامل', title: 'التقرير الختامي', hint: 'كل الأقسام', orientation: 'landscape',
       sections: { summary: 1, absence: 1, charts: 1, byDay: 1, byDayPeriod: 1, byPeriod: 1, byHall: 1, byCourse: 1, examsCompleted: 1, examsRunning: 1, examsUpcoming: 1, schedule: 1, absenceDetails: 1, missing: 1, support: 1, early: 1, committeeNotes: 1, notes: 1, method: 1 } }
   };
   M.SECTION_LABELS = {
@@ -89,6 +89,15 @@
       signers.push({ role: sl.label, name: p.name, title: showTitle ? p.title : '' });
     });
     return { signers, preparedBy: preparedBy || people.issuer.name };
+  };
+
+  /** اسم الفصل كما يُكتب على الغلاف: الخريف بسنة بداية العام الأكاديمي، وغيره بسنة نهايته. */
+  M.termCover = function (term) {
+    const sem = String((term && term.semester) || '').trim(), years = String((term && term.academicYear) || '').match(/\d{4}/g) || [];
+    if (!sem) return '';
+    const fall = /خريف/.test(sem), y = years.length ? (fall ? years[0] : years[years.length - 1]) : '';
+    const nm = fall ? 'فصل الخريف' : /ربيع/.test(sem) ? 'فصل الربيع' : /صيف/.test(sem) ? 'فصل الصيف' : `الفصل الدراسي (${sem})`;
+    return (nm + ' ' + y).trim();
   };
 
   M.describeScope = function (f, range, ds) {

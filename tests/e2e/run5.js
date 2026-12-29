@@ -34,7 +34,7 @@ async function nodePart() {
   const ar = build('ar'), en = build('en');
   ok('العربي: اتجاه التقرير rtl ولغته ar', /<html lang="ar" dir="rtl">/.test(ar.html) && ar.model.lang === 'ar');
   ok('الإنجليزي: اتجاه التقرير ltr ولغته en', /<html lang="en" dir="ltr">/.test(en.html) && en.model.lang === 'en');
-  ok('الإنجليزي: لا يبقى CSS اتجاه rtl في القالب إلا ترويسة الصفحة (الشعار يمينًا)', (en.html.match(/direction:rtl/g) || []).length === 1 && /\.run-head\{direction:rtl\}/.test(en.html));
+  ok('الإنجليزي: لا يبقى CSS اتجاه rtl في القالب، والغلاف برسمه المعكوس', !/direction:rtl/.test(en.html) && /cover-en\.jpg/.test(en.html) && /report\/cover\.jpg/.test(ar.html));
   // نصوص الواجهة الثابتة في التقرير (بدون خلايا الجداول التي تحمل بيانات أدخلها المستخدم)
   const chrome = en.html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<td[\s\S]*?<\/td>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '');
   const leftover = [...chrome.matchAll(/>([^<>]*[؀-ۿ][^<>]*)</g)].map(m => m[1].trim()).filter(x => x && !/^د\./.test(x));   // الباقي أسماء أشخاص مُدخلة
@@ -177,8 +177,8 @@ async function nodePart() {
   await pg.click('[data-act="pdf"]').catch(() => {}); await settle(3500);
   const ov = await pg.evaluate(() => { const f = document.querySelector('.st-overlay iframe'); if (!f) return null; const d = f.contentDocument; return { lang: d.documentElement.lang, dir: d.documentElement.dir, pages: d.querySelectorAll('.page').length, head: (d.querySelector('.run-head') || {}).innerText || '', h1: (d.querySelector('h1') || {}).textContent || '' }; });
   ok('معاينة PDF بالإنجليزية: lang=en dir=ltr وصفحات وترويسة إنجليزية', ov && ov.lang === 'en' && ov.dir === 'ltr' && ov.pages >= 1 && !AR.test(ov.head) && !AR.test(ov.h1), JSON.stringify(ov));
-  const lp = await pg.evaluate(() => { const d = document.querySelector('.st-overlay iframe').contentDocument; const pgEl = d.querySelector('.page'), im = d.querySelector('.run-head img'), rn = d.querySelector('.run-head .rn'); if (!pgEl || !im || !rn) return null; const P = pgEl.getBoundingClientRect(), a = im.getBoundingClientRect(), b = rn.getBoundingClientRect(); return { logoRight: a.left + a.width / 2 > P.left + P.width / 2, noLeft: b.left + b.width / 2 < P.left + P.width / 2 }; });
-  ok('تقرير PDF بالإنجليزية: الشعار على اليمين ورقم التقرير على اليسار', lp && lp.logoRight && lp.noLeft, JSON.stringify(lp));
+  const lp = await pg.evaluate(() => { const d = document.querySelector('.st-overlay iframe').contentDocument; const pgEl = d.querySelector('.page'), im = d.querySelector('.run-head img'), rn = d.querySelector('.run-head .rt'); if (!pgEl || !im || !rn) return null; const P = pgEl.getBoundingClientRect(), a = im.getBoundingClientRect(), b = rn.getBoundingClientRect(); return { logoLeft: a.left + a.width / 2 < P.left + P.width / 2, titleRight: b.left + b.width / 2 > P.left + P.width / 2 }; });
+  ok('تقرير PDF بالإنجليزية: الشعار يسارًا وعنوان التقرير يمينًا (التصميم المعكوس المعتمد)', lp && lp.logoLeft && lp.titleRight, JSON.stringify(lp));
   await pg.screenshot({ path: path.join(L.ROOT, '_preview', 'e2e', 'en-report-preview.png') }).catch(() => {});
   ok('لا أخطاء في وحدة التحكم (الإنجليزية)', pg.__errors.length === 0, pg.__errors.join(' | '));
   await pg.close();

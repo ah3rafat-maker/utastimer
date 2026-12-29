@@ -222,7 +222,7 @@
       const item = {
         id: r.id || '', createdAtMs: created, date: created ? E.localDateStr(created) : '', time: E.fmtTime(created),
         hall: clean(r.hall), type: clean(r.type) || 'استدعاء', kind: r.kind || 'call',
-        gender: clean(r.gender), courseCode: clean(r.courseCode), courseName: clean(r.courseName),
+        gender: clean(r.gender), courseCode: clean(r.courseCode), courseName: clean(r.courseName), section: clean(r.section),
         teacherReason: clean(r.teacherReason), message: clean(r.message),
         periodText: clean(r.periodText), periodNorm: E.normalizePeriodText(r.periodText),
         acknowledged: !!r.acknowledged, ackMs: ack,

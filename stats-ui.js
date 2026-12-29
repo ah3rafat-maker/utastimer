@@ -168,6 +168,8 @@
     const p2 = n => String(n).padStart(2, '0');
     const sg = M.resolveSigners(k => app.getSetting(k), (app.getAdminName && app.getAdminName()) || '');
     return {
+      termCover: M.termCover(term), termYear: term.semester ? `${term.semester} ${term.academicYear || ''}`.trim() : '',
+      scopePartial: (f => !!((f.scope === 'day' && f.day) || (f.scope === 'week' && f.week) || (f.scope === 'range' && (f.from || f.to)) || f.period || f.hall || f.course || f.sectionType || f.dept))(state.filters),
       term: term.semester ? `الفصل الدراسي (${term.semester}) — العام الأكاديمي ${term.academicYear || ''}` : '',
       reportNo: `UTAS-${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}-${p2(now.getHours())}${p2(now.getMinutes())}-${fp.slice(0, 4)}`,
       generatedAt: `${S.fmtDate(S.localDateStr(ms))} ${S.fmtTime(ms)}`, generatedBy: sg.preparedBy, signers: sg.signers,
@@ -178,7 +180,7 @@
   function buildModel() {
     const r = state.rep;
     const sec = repSections();
-    return modelFor(buildMeta(state.out), { sections: sec, absence: !!sec.absence, orientation: r.orientation, title: (r.title || '').trim() || M.PRESETS[r.preset].label });
+    return modelFor(buildMeta(state.out), { sections: sec, absence: !!sec.absence, orientation: r.orientation, title: (r.title || '').trim() || M.PRESETS[r.preset].title || M.PRESETS[r.preset].label });
   }
   /** تقرير لجدول واحد (عند فتح تبويب البند): كما يظهر على الشاشة، بملف Excel أو PDF لهذا الجدول وحده. */
   function buildTableModel(id) {
@@ -237,7 +239,15 @@
   async function preparePreview(ov, fr) {
     const doc = fr.contentDocument;
     await Pg.fontsReady(doc);
+    // الصور (الشعار ورسوم الغلاف) قبل إتاحة الطباعة
+    await Promise.race([Promise.all(Array.from(doc.images).map(i => i.decode ? i.decode().catch(() => {}) : null)), new Promise(r => setTimeout(r, 6000))]);
     const res = Pg.paginate(doc);
+    // روابط المحتويات داخل المعاينة
+    doc.addEventListener('click', ev => {
+      const a = ev.target.closest && ev.target.closest('a[href^="#"]'); if (!a) return;
+      ev.preventDefault();
+      const el = doc.getElementById(a.getAttribute('href').slice(1)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     fitPreview(fr);
     ovLabel(ov, `${S.fmtInt(res.pages)} صفحة`);
     ov.querySelectorAll('[data-ov="print"],[data-ov="pdf"]').forEach(b => { b.disabled = false; });
@@ -257,12 +267,18 @@
     const prevZoom = host.style.zoom; host.style.zoom = '1'; doc.body.classList.add('capturing');
     try {
       await Pg.fontsReady(doc);
-      const imgs = [];
+      const imgs = [], links = pages.map(() => []);
+      // روابط المحتويات: موضع كل رابط والصفحة التي يفتحها (نِسب من أبعاد الصفحة)
+      pages.forEach((pg, i) => pg.querySelectorAll('a[href^="#"]').forEach(a => {
+        const el = doc.getElementById(a.getAttribute('href').slice(1)), k = el ? pages.findIndex(p => p.contains(el)) : -1; if (k < 0) return;
+        const P0 = pg.getBoundingClientRect(), r = a.getBoundingClientRect(), T0 = pages[k].getBoundingClientRect(), t = el.getBoundingClientRect();
+        links[i].push({ x: (r.left - P0.left) / P0.width, y: (r.top - P0.top) / P0.height, w: r.width / P0.width, h: r.height / P0.height, page: k, top: Math.max(0, (t.top - T0.top) / T0.height - 0.02) });
+      }));
       for (let i = 0; i < pages.length; i++) {
         ovLabel(ov, `جارٍ تجهيز الصفحة ${i + 1} من ${pages.length}…`);
         await nextFrame();
         const canvas = await root.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, imageTimeout: 8000 });
-        imgs.push({ jpeg: PW.dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)), width: canvas.width, height: canvas.height });
+        imgs.push({ jpeg: PW.dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)), width: canvas.width, height: canvas.height, links: links[i] });
         canvas.width = 1; canvas.height = 1;   // حرّر الذاكرة قبل الصفحة التالية
       }
       const pdf = PW.build(imgs, { widthPt: land ? PW.A4.h : PW.A4.w, heightPt: land ? PW.A4.w : PW.A4.h, title: `${model.title} — ${model.meta.reportNo}`, author: model.meta.generatedBy || '', subject: 'لجنة دعم ومراقبة الامتحانات' });
@@ -330,7 +346,7 @@
     const el = ev.target;
     if (el.name === 'stPreset') {
       const p = M.PRESETS[el.value]; if (!p) return;
-      state.rep = { preset: el.value, sections: Object.assign({}, p.sections), orientation: p.orientation, title: p.label }; render(); return;
+      state.rep = { preset: el.value, sections: Object.assign({}, p.sections), orientation: p.orientation, title: p.title || p.label }; render(); return;
     }
     if (el.dataset.sec) {
       state.rep.sections[el.dataset.sec] = el.checked ? 1 : 0;

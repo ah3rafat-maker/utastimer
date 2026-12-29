@@ -1825,6 +1825,66 @@ window.UTASI18N_EN = [
 "Fifth period — {}"
 ],
 [
+"التقرير الختامي",
+"Final Report"
+],
+[
+"المحتويات",
+"Contents"
+],
+[
+"مؤشرات الغياب",
+"Absence indicators"
+],
+[
+"التوزيع التفصيلي",
+"Detailed breakdown"
+],
+[
+"حالة الاختبارات",
+"Exam status"
+],
+[
+"الاستدعاءات والإنهاء المبكر",
+"Support calls and early finishes"
+],
+[
+"جودة البيانات ومنهجية الحساب",
+"Data quality and methodology"
+],
+[
+"أبرز النتائج",
+"Key findings"
+],
+[
+"أعلى من الحد",
+"Above the limit"
+],
+[
+"مهلة تسجيل الغياب",
+"Absence registration window"
+],
+[
+"للجنة دعم ومراقبة الامتحانات",
+"Exam Support and Proctoring Committee"
+],
+[
+"فصل الخريف {}",
+"Fall Semester {}"
+],
+[
+"فصل الربيع {}",
+"Spring Semester {}"
+],
+[
+"فصل الصيف {}",
+"Summer Semester {}"
+],
+[
+"صيفي {}",
+"Summer {}"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],
@@ -2622,7 +2682,7 @@ window.UTASI18N_EN = [
 ],
 [
 "أعدّه",
-"Prepared it"
+"Prepared by"
 ],
 [
 "أعلى 12 قاعة من أصل {}",
@@ -2666,7 +2726,7 @@ window.UTASI18N_EN = [
 ],
 [
 "اعتمده",
-"Approved it"
+"Approved by"
 ],
 [
 "الأسبوع {}",
@@ -2962,7 +3022,7 @@ window.UTASI18N_EN = [
 ],
 [
 "راجعه",
-"Reviewed it"
+"Reviewed by"
 ],
 [
 "زمن الاستجابة",

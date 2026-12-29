@@ -6,7 +6,7 @@
  *  الناتج صور لا نص قابل للبحث؛ زر «طباعة» يعطي PDF متجهيًا بنصوص حقيقية عند الحاجة.
  *
  *  W.build(pages, opts) -> Uint8Array
- *    pages: [{ jpeg: Uint8Array, width: px, height: px }]
+ *    pages: [{ jpeg: Uint8Array, width: px, height: px, links?: [{ x, y, w, h, page, top }] }]  (نِسب 0..1 من الصفحة، والأصل أعلى اليسار)
  *    opts : { widthPt, heightPt, title, author, subject, created: Date }
  * ========================================================================== */
 (function (root) {
@@ -49,6 +49,11 @@
     const pageObj = i => 4 + i * 3, contentObj = i => 5 + i * 3, imageObj = i => 6 + i * 3;
     const lastObj = 3 + n * 3;
 
+    const frac = v => Math.max(0, Math.min(1, Number(v) || 0));
+    const annots = p => {
+      const ls = (p.links || []).filter(l => l && l.page >= 0 && l.page < n);
+      return ls.length ? ` /Annots [${ls.map(l => `<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${num(frac(l.x) * wPt)} ${num((1 - frac(l.y + l.h)) * hPt)} ${num(frac(l.x + l.w) * wPt)} ${num((1 - frac(l.y)) * hPt)}] /Dest [${pageObj(l.page)} 0 R /XYZ null ${num((1 - frac(l.top)) * hPt)} null] >>`).join(' ')}]` : '';
+    };
     begin(1); pushStr('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
     begin(2); pushStr(`<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => pageObj(i) + ' 0 R').join(' ')}] >>\nendobj\n`);
     begin(3);
@@ -57,7 +62,7 @@
     pages.forEach((p, i) => {
       if (!(p.jpeg instanceof Uint8Array) || p.jpeg.length < 4 || p.jpeg[0] !== 0xFF || p.jpeg[1] !== 0xD8) throw new Error('صورة JPEG غير صالحة في الصفحة ' + (i + 1));
       begin(pageObj(i));
-      pushStr(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(wPt)} ${num(hPt)}] /Resources << /ProcSet [/PDF /ImageC] /XObject << /Im0 ${imageObj(i)} 0 R >> >> /Contents ${contentObj(i)} 0 R >>\nendobj\n`);
+      pushStr(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(wPt)} ${num(hPt)}] /Resources << /ProcSet [/PDF /ImageC] /XObject << /Im0 ${imageObj(i)} 0 R >> >> /Contents ${contentObj(i)} 0 R${annots(p)} >>\nendobj\n`);
       const content = `q ${num(wPt)} 0 0 ${num(hPt)} 0 0 cm /Im0 Do Q`;
       begin(contentObj(i));
       pushStr(`<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`);

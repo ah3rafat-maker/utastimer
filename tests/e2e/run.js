@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const OUT = path.join(ROOT, '_preview', 'e2e'); fs.mkdirSync(OUT, { recursive: true });
 const seed = require('./seed.js')(7);
 const S = require('../../stats-engine.js');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.json': 'application/json' };
 const results = []; let failed = 0;
 const ok = (name, cond, extra) => { results.push([cond ? 'PASS' : 'FAIL', name, extra || '']); if (!cond) failed++; console.log((cond ? '  ✓ ' : '  ✗ ') + name + (cond ? '' : '  → ' + (extra || ''))); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));

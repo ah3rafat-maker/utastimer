@@ -36,7 +36,44 @@
     } catch (e) { /* القياس بخط بديل أفضل من التعطّل */ }
   };
 
+  /**
+   * الترقيم مع ضبط الكثافة: إن بقيت آخر صفحة محتوى شبه فارغة، يُجرَّب تباعد أضيق قليلًا (.d1 ثم .d2)
+   * ويُعتمد إن وفّر الصفحة؛ وإلا يبقى التباعد الأصلي.
+   */
   P.paginate = function (doc) {
+    const snap = doc.body.innerHTML, base = doc.body.className;
+    const run = d => { doc.body.innerHTML = snap; doc.body.className = base; doc.body.style.setProperty('--k', d); return core(doc); };
+    const fill = () => { const b = Array.from(doc.querySelectorAll('.page:not(.full):not(.toc-page) .page-body')).pop(); if (!b || !b.lastElementChild) return 1; const a = b.getBoundingClientRect(); return (b.lastElementChild.getBoundingClientRect().bottom - a.top) / a.height; };
+    const first = run(0);
+    if (fill() >= 0.55 || first.pages <= 5 || first.pages > 45) return stretch(doc, first);
+    // كلما قلّت الصفحات وزاد امتلاء الأخيرة كان أفضل؛ وصفحة أخيرة شبه فارغة أسوأ من صفحة إضافية ممتلئة
+    const score = (r, f) => r.pages + (f < 0.35 ? 1.6 : 0) - f * 0.9;
+    let best = { d: 0, s: score(first, fill()) };
+    for (const d of [-1, 1, 2, 3, 4]) { const r = run(d), sc = score(r, fill()); if (sc < best.s - 0.01) best = { d, s: sc }; }
+    return stretch(doc, run(best.d));
+  };
+
+  /** يوزّع ما تبقّى أسفل كل صفحة (عدا الأخيرة) على أسطر الجداول والقوائم والمسافات بين الكتل، فلا تبقى فراغات. */
+  function stretch(doc, res) {
+    const mm = 96 / 25.4, bodies = Array.from(doc.querySelectorAll('.page:not(.full):not(.toc-page) .page-body'));
+    bodies.forEach((b, bi) => {
+      const lastOne = bi === bodies.length - 1; if (lastOne && b.lastElementChild && (b.lastElementChild.getBoundingClientRect().bottom - b.getBoundingClientRect().top) < 0.35 * b.clientHeight) return;
+      const gap = () => b.getBoundingClientRect().bottom - (b.lastElementChild ? b.lastElementChild.getBoundingClientRect().bottom : 0);
+      const g0 = gap(); if (g0 < 4 * mm) return;
+      const cells = Array.from(b.querySelectorAll('table.dt tbody tr, table.defs-t tr, .summary-text li')), blks = Array.from(b.children).slice(0, -1);
+      const col = b.querySelector('.cols'); if (col) col.style.height = (col.getBoundingClientRect().height + Math.min(38 * mm, g0 * 0.75)) + 'px';
+      const perBlk = blks.length ? Math.min(6 * mm, gap() * 0.45 / blks.length) : 0;
+      blks.forEach(x => { x.style.marginBottom = `calc(5mm + ${perBlk.toFixed(1)}px)`; });
+      const g1 = gap() - 2; if (cells.length && g1 > 0) {
+        const add = Math.min(1.7 * mm, g1 / cells.length / 2);
+        cells.forEach(tr => (tr.tagName === 'LI' ? [tr] : Array.from(tr.children)).forEach(c => { const cs = doc.defaultView.getComputedStyle(c); c.style.paddingTop = (parseFloat(cs.paddingTop) + add) + 'px'; c.style.paddingBottom = (parseFloat(cs.paddingBottom) + add) + 'px'; }));
+      }
+      if (overflows(b)) { if (col) col.style.height = ''; blks.forEach(x => { x.style.marginBottom = ''; }); cells.forEach(tr => [tr].concat(Array.from(tr.children)).forEach(c => { c.style.paddingTop = ''; c.style.paddingBottom = ''; })); }
+    });
+    return res;
+  }
+
+  const core = function (doc) {
     const src = doc.getElementById('src');
     const host = doc.getElementById('pages');
     const tplHead = doc.getElementById('tplHead');
@@ -64,9 +101,9 @@
       const shell = tpl.cloneNode(true);
       shell.querySelectorAll('[data-head]').forEach(el => el.remove());
       const holder = shell.querySelector(unitsSel);
-      shell.classList.add('cont');
+      shell.classList.add('cont'); shell.removeAttribute('id');
       const cap = doc.createElement('div'); cap.className = 'cont-cap';
-      cap.textContent = '(تابع) ' + (tpl.getAttribute('data-title') || '');
+      cap.textContent = (tpl.getAttribute('data-title') || '') + (doc.documentElement.lang === 'en' ? ' (continued)' : ' (تابع)');
       shell.insertBefore(cap, shell.firstChild);
       return { shell, holder };
     }
@@ -132,10 +169,25 @@
     // أزل صفحة أخيرة فارغة إن نتجت
     while (pages.length > 1 && pages[pages.length - 1].body.childElementCount === 0) { host.removeChild(pages.pop().page); }
 
+    // صفحات مستقلة: الغلاف، ثم المحتويات (بروابط داخلية وأرقام صفحات فعلية)، والصفحة الأخيرة
+    const full = (id, cls) => { const t = doc.getElementById(id); if (!t) return null; const page = doc.createElement('div'); page.className = 'page ' + cls; page.innerHTML = t.innerHTML; t.remove(); return page; };
+    const tocT = doc.getElementById('tplToc');
+    if (tocT) {
+      const tp = newPage(); pages.pop(); tp.page.classList.add('toc-page'); tp.body.innerHTML = tocT.innerHTML; tocT.remove();
+      host.insertBefore(tp.page, host.firstChild); pages.unshift(tp);
+    }
+    const cover = full('tplCover', 'full'), back = full('tplBack', 'full');
+    if (cover) { host.insertBefore(cover, host.firstChild); pages.unshift({ page: cover }); }
+    if (back) { host.appendChild(back); pages.push({ page: back }); }
+    host.querySelectorAll('[data-ref]').forEach(el => {
+      const target = host.querySelector('#' + el.getAttribute('data-ref'));
+      const k = target ? pages.findIndex(p => p.page.contains(target)) : -1;
+      el.textContent = k >= 0 ? String(k + 1) : '';
+    });
     const total = pages.length;
     pages.forEach((p, i) => {
       const pn = p.page.querySelector('.pn');
-      if (pn) pn.innerHTML = `صفحة <span class="ltr">${i + 1}</span> من <span class="ltr">${total}</span>`;
+      if (pn) pn.innerHTML = doc.documentElement.lang === 'en' ? `Page ${i + 1} of ${total}` : `صفحة <span class="ltr">${i + 1}</span> من <span class="ltr">${total}</span>`;
     });
     src.remove();
     if (tplHead) tplHead.remove();
