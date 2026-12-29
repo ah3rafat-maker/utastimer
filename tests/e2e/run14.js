@@ -27,6 +27,8 @@ const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
   console.log('— عنوان قسم بيانات التقرير');
   await go(p, 'statistics'); await p.waitForSelector('#statsRoot .st-kpis', { visible: true });
   let r = await rep(p, ['summary']); ok('وحدها: «بيانات التقرير» بلا تكرار', r.h2.at(-1) === 'بيانات التقرير' && !r.h3.includes('بيانات التقرير') && r.bad === 0 && /بيانات التقرير/.test(r.toc.at(-1)), r);
+  const btn = await p.$eval('[data-ov="pdf"]', e => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return { bg: c.backgroundColor, fg: c.color, w: r.width, top: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e }; });
+  ok('زر «تنزيل PDF» مرئي: أبيض على كحلي', btn.bg === 'rgb(41, 51, 142)' && btn.fg === 'rgb(255, 255, 255)' && btn.w > 60 && btn.top, btn);
   await (await p.$('.st-frame')).screenshot({ path: '/tmp/r14.png' }); await close(p);
   r = await rep(p, ['summary', 'method']); ok('مع المنهجية', r.h2.at(-1) === 'منهجية الحساب وبيانات التقرير' && r.h3.includes('بيانات التقرير'), r); await close(p);
   r = await rep(p, ['summary', 'notes']); ok('مع الملاحظات', r.h2.at(-1) === 'ملاحظات الجودة وبيانات التقرير', r); await close(p);
