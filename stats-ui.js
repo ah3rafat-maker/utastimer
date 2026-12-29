@@ -237,9 +237,9 @@
       host.style.zoom = String(have > 0 && have < need ? Math.max(0.3, have / need) : 1);
     } catch (e) { /* ignore */ }
   }
-  // Safari لا يعرف الروابط الداخلية عند الطباعة: يحوّل «#القسم» إلى عنوان الموقع. فتُنزع href هناك ويبقى الانتقال داخل المعاينة و«تنزيل PDF» بـ data-to.
+  // الطباعة خارج Chrome/Edge قد تحوّل «#القسم» إلى عنوان الموقع. فتُنزع href هناك ويبقى الانتقال داخل المعاينة و«تنزيل PDF» بـ data-to.
   const LINKS = 'a[data-to],a[href^="#"]', linkTo = a => a.dataset.to || a.getAttribute('href').slice(1);
-  const PRINT_BREAKS_LINKS = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
+  const PRINT_BREAKS_LINKS = !/Chrome\//.test(navigator.userAgent);
   function ovLabel(ov, text) { const el = ov.querySelector('.st-ov-pages'); if (el) el.textContent = text; }
 
   /** بعد تحميل المعاينة: انتظر الخطوط ثم وزّع الكتل على صفحات A4. */
