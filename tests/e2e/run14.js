@@ -42,6 +42,13 @@ const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
   ok('الضغط داخل المعاينة ينقل', await q.$eval('.st-frame', f => { const d = f.contentDocument, a = [...d.querySelectorAll('.toc a')].at(-1), t = d.getElementById(a.dataset.to).getBoundingClientRect(); return t.top > -80 && t.top < f.clientHeight; }));
   await q.click('[data-ov="pdf"]'); await q.waitForFunction(() => window.__DL__.length >= 1, { timeout: 150000 }); const raw = Buffer.from(await q.evaluate(() => window.__DL__[0].b64), 'base64'); fs.writeFileSync('/tmp/r14.pdf', raw); const s = raw.toString('latin1');
   ok('«تنزيل PDF»: رابط داخلي لكل بند وبلا أي عنوان موقع', (s.match(/\/Subtype \/Link/g) || []).length === r.toc.length && (s.match(/\/Dest \[/g) || []).length === r.toc.length && !/\/URI/.test(s));
+  const im = d => ({ n: d.images.length, data: [...d.images].every(i => /^data:image/.test(i.src)), shown: [...d.images].every(i => i.naturalWidth > 0), alt: [...d.images].some(i => i.alt) });
+  const imgs = await q.$eval('.st-frame', (f, fn) => (0, eval)(fn)(f.contentDocument), im.toString());
+  ok('كل صور التقرير مضمّنة وظاهرة، وبلا كلمة «الشعار» البديلة', imgs.n > 5 && imgs.data && imgs.shown && !imgs.alt, imgs);
+  ok('اسم الملف: عنوان التقرير والفصل', await q.evaluate(() => window.__DL__[0].name) === 'تقرير تنفيذي موجز - فصل الخريف 2026.pdf', await q.evaluate(() => window.__DL__[0].name));
+  // كسر شعار الغلاف الأخير: لا يخرج ملف ناقص
+  await q.waitForFunction(() => !document.querySelector('[data-ov="pdf"]').disabled); await q.$eval('.st-frame', f => { f.contentDocument.querySelector('.page:last-child .mid img').src = 'data:image/png;base64,AAAA'; }); await L.sleep(300);
+  const e0 = q.__errors.length; await q.click('[data-ov="pdf"]'); await L.sleep(1500); ok('صورة ناقصة: رسالة بدل ملف بلا شعار', /لم تُحمَّل صور التقرير/.test(await q.$eval('.st-ov-pages', e => e.textContent)) && await q.evaluate(() => window.__DL__.length) === 1); q.__errors.length = e0;   // خطأ مقصود
   const fx = await open('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0'); await go(fx, 'statistics'); await fx.waitForSelector('#statsRoot .st-kpis', { visible: true });
   r = await rep(fx, ['summary', 'method']); ok('Firefox: لا رابط يمكن أن يتحول إلى عنوان المنصة', r.href === 0 && r.to === r.toc.length && r.bad === 0, r);
   ok('لا أخطاء', [...p.__errors, ...q.__errors].filter(e => !/404/.test(e)).length === 0, [...p.__errors, ...q.__errors].slice(0, 3));

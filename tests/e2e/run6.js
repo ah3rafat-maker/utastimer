@@ -247,7 +247,7 @@ const REF = S.compute(S.applyFilters(refDs, { scope: 'all' }), { highAbsenceRate
   const nCompleted = Number(kv['الاختبارات المكتملة'].v.replace(/[^\d]/g, ''));
   await s.click('.st-panel [data-act="tx"]');
   const xl = await waitDl(s, '.xlsx');
-  ok('تنزيل Excel لتبويب الاختبارات المكتملة', !!xl && /^UTAS-examsCompleted-/.test(xl.name), xl && xl.name);
+  ok('تنزيل Excel لتبويب الاختبارات المكتملة', !!xl && /^الاختبارات المكتملة - .+\.xlsx$/.test(xl.name), xl && xl.name);
   if (xl) {
     const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(xl.b64, 'base64'));
     const names = wb.worksheets.map(w => w.name);
@@ -273,7 +273,7 @@ const REF = S.compute(S.applyFilters(refDs, { scope: 'all' }), { highAbsenceRate
   if (xl2) {
     const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(xl2.b64, 'base64'));
     const ws = wb.getWorksheet('المقررات'); const hdr = []; ws && ws.getRow(5).eachCell(c => hdr.push(String(c.value)));
-    ok('تصدير تبويب «المقررات» ينتج Excel بأعمدة الغياب كما على الشاشة', /^UTAS-byCourse-/.test(xl2.name) && hdr.includes('الغياب') && hdr.includes('نسبة الغياب'), xl2.name + ' ' + hdr.join('|'));
+    ok('تصدير تبويب «المقررات» ينتج Excel بأعمدة الغياب كما على الشاشة', / - .+\.xlsx$/.test(xl2.name) && hdr.includes('الغياب') && hdr.includes('نسبة الغياب'), xl2.name + ' ' + hdr.join('|'));
   } else ok('تصدير تبويب «المقررات» ينتج Excel', false, 'no download');
 
   // ============================================================ 7) منشئ التقارير: قسم «الغياب»

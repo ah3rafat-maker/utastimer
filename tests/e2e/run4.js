@@ -306,7 +306,7 @@ const settle = ms => L.sleep(ms || 500);
   const dl = await o.evaluate(() => window.__DL__[0]);
   const pdfFile = path.join(OUT, 'e2e-download.pdf'); fs.writeFileSync(pdfFile, Buffer.from(dl.b64, 'base64'));
   const info = cp.execSync(`pdfinfo "${pdfFile}"`).toString();
-  ok('زر «تنزيل PDF» ينتج ملف PDF صالحًا باسم UTAS-ExamReport-…', /^UTAS-ExamReport-.+\.pdf$/.test(dl.name) && dl.type === 'application/pdf' && /Pages:\s+\d+/.test(info), dl.name);
+  ok('زر «تنزيل PDF» ينتج ملف PDF صالحًا باسم «عنوان التقرير - الفصل»', /^(ال)?تقرير [^/:]+ - فصل .+\.pdf$/.test(dl.name) && dl.type === 'application/pdf' && /Pages:\s+\d+/.test(info), dl.name);
   ok('الصفحات A4 وعددها يطابق المعاينة', /595\.28 x 841\.89/.test(info) && (+(info.match(/Pages:\s+(\d+)/) || [])[1]) === rep.pages, info.split('\n').filter(l => /Pages|Page size/.test(l)).join(' | '));
   ok('عنوان PDF يحوي رقم التقرير', /Title:.*UTAS-/.test(info) || /Title:\s+\S/.test(info));
   await o.click('.st-overlay [data-ov="close"]');

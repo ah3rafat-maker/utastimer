@@ -2109,6 +2109,10 @@ window.UTASI18N_EN = [
 "Data quality and report details"
 ],
 [
+"تعذّر إنشاء الملف: لم تُحمَّل صور التقرير، أعد المحاولة",
+"Could not create the file: report images did not load, please try again"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

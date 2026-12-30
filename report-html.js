@@ -347,12 +347,12 @@ ${land ? `
     const on = model.sectionsOn || {};
     const m = model.meta || {};
     const orientation = model.orientation || 'portrait';
-    const logo = `${base}assets/logo.png`;
+    const logo = `${base}assets/report/logo.png`;   // نسخة خفيفة للتقارير: الأصل (4893 بكسل) يثقل على Safari فيسقط الشعار من آخر الصفحات
     const COMMITTEE = 'لجنة دعم ومراقبة الامتحانات';
     const en = model.lang === 'en';
     const kp = id => model.kpis.find(k => k.id === id);
 
-    const head = `<header class="run-head"><img src="${esc(logo)}" alt="الشعار"><div class="rt">${esc(model.title)}</div></header>`;
+    const head = `<header class="run-head"><img src="${esc(logo)}" alt=""><div class="rt">${esc(model.title)}</div></header>`;
     const foot = `<footer class="run-foot"><span>${esc(COMMITTEE)} - ${rich(m.termCover || m.term || '')}</span><span class="pn"></span></footer>`;
 
     const parts = {
@@ -422,10 +422,10 @@ ${land ? `
     const art = f => `${base}assets/report/${f}`, flip = en ? ' style="transform:scaleX(-1)"' : '';   // الإنجليزية: نفس العناصر معكوسة الاتجاه
     // «التقرير الختامي / للجنة دعم…»، ولا يُكرَّر اسم اللجنة إن كان في العنوان نفسه
     const org = /لجنة دعم ومراقبة|Proctoring Committee/.test(model.title) ? '' : (/^(ال)?تقرير/.test(model.title) && !/لجنة/.test(model.title) ? 'للجنة دعم ومراقبة الامتحانات' : COMMITTEE);
-    const cover = `<div class="cover"><img class="art" src="${art(en ? 'cover-en.jpg' : 'cover.jpg')}" alt=""><div class="base"></div><img class="orn" src="${art('ornament.png')}" alt=""${flip}><img class="logo" src="${esc(logo)}" alt="الشعار">
+    const cover = `<div class="cover"><img class="art" src="${art(en ? 'cover-en.jpg' : 'cover.jpg')}" alt=""><div class="base"></div><img class="orn" src="${art('ornament.png')}" alt=""${flip}><img class="logo" src="${esc(logo)}" alt="">
       <div class="txt"><h1${model.title.length <= 18 ? ' class="one"' : ''}>${esc(model.title)}</h1>${org ? `<div class="org">${esc(org)}</div>` : ''}</div>
       <div class="term">${rich(m.termCover || '')}</div>${m.scopePartial ? `<div class="scope">${rich(m.scopeText || '')}</div>` : ''}</div>`;
-    const back = `<div class="cover back"><img class="art" src="${art('back.jpg')}" alt=""${flip}><div class="base"></div><img class="orn" src="${art('ornament.png')}" alt=""${flip}><div class="mid"><img src="${esc(logo)}" alt="الشعار"><div class="a">${esc(COMMITTEE)}</div><div class="b">${rich(m.termCover || '')}</div></div></div>`;
+    const back = `<div class="cover back"><img class="art" src="${art('back.jpg')}" alt=""${flip}><div class="base"></div><img class="orn" src="${art('ornament.png')}" alt=""${flip}><div class="mid"><img src="${esc(logo)}" alt=""><div class="a">${esc(COMMITTEE)}</div><div class="b">${rich(m.termCover || '')}</div></div></div>`;
     const tocLines = toc.reduce((n, x) => n + 1 + x[3].length, 0);
     const tocCls = orientation === 'landscape' ? (tocLines > 13 ? ' two' : (tocLines < 9 ? ' few' : '')) : (tocLines < 15 ? ' few' : '');
     // محتويات قصيرة: مشهد باهت أسفل الصفحة بدل الفراغ
@@ -433,7 +433,7 @@ ${land ? `
     const tocHtml = `${tocArt}<div class="toc-t">المحتويات</div><div class="toc-b"></div><nav class="toc${tocCls}">${toc.map(([n, t, id, subs]) => `<div class="grp"><a class="g" href="#${id}"><span class="n">${n}</span><span>${esc(t)}</span><span class="d"></span><span class="p" data-ref="${id}"></span></a>${subs.map(([st, sid]) => `<a class="u" href="#${sid}"><span>${esc(st)}</span><span class="d"></span><span class="p" data-ref="${sid}"></span></a>`).join('')}</div>`).join('')}</nav>`;
 
     const sheet = css(base, orientation);
-    let doc = `<!doctype html><html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(model.title)} — ${esc(m.reportNo || '')}</title><style>${en ? mirror(sheet) : sheet}</style></head><body class="${orientation}">
+    let doc = `<!doctype html><html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(opts.fileName || `${model.title} — ${m.reportNo || ''}`)}</title><style>${en ? mirror(sheet) : sheet}</style></head><body class="${orientation}">
 <div id="tplHead" hidden>${head}</div><div id="tplFoot" hidden>${foot}</div><div id="tplCover" hidden>${cover}</div>${short ? '' : `<div id="tplToc" hidden>${tocHtml}</div><div id="tplBack" hidden>${back}</div>`}
 <div id="pages" class="pages"></div><div id="src" class="page-src">${blocks.join('\n')}</div></body></html>`;
     if (en && root.UTASI18N) doc = root.UTASI18N.html(doc);

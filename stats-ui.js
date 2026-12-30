@@ -218,7 +218,7 @@
     try {
       const model = preModel || buildModel();
       const buf = await X.build(model, { logo: await getLogo() });
-      download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `UTAS-${model.fileTag || 'ExamReport'}-${model.meta.reportNo}.xlsx`);
+      download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${M.fileName(model)}.xlsx`);
       status(`تم إنشاء الملف (${model.meta.reportNo}).`);
       app.log('تصدير تقرير Excel', `${model.title} — ${model.meta.reportNo}`);
     } catch (e) { console.error(e); status('تعذّر إنشاء ملف Excel: ' + (e && e.message || ''), true); }
@@ -242,6 +242,25 @@
   const PRINT_BREAKS_LINKS = !/Chrome\//.test(navigator.userAgent);
   function ovLabel(ov, text) { const el = ov.querySelector('.st-ov-pages'); if (el) el.textContent = text; }
 
+  /** يضمّن صور التقرير داخله فلا يُعاد تحميلها لكل صفحة عند الطباعة أو التنزيل، ثم يتأكد من ظهورها كلها. */
+  const missingImages = doc => Array.from(doc.images).filter(i => !(i.complete && i.naturalWidth));
+  async function embedImages(doc) {
+    const srcs = [...new Set(Array.from(doc.images).map(i => i.src).filter(x => !/^data:/.test(x)))];
+    await Promise.all(srcs.map(async src => {
+      let data = '';
+      for (let k = 0; k < 3 && !data; k++) {
+        try {
+          const r = await fetch(src, { cache: k ? 'reload' : 'default' }); if (!r.ok) continue;
+          const blob = await r.blob(); if (!/^image\//.test(blob.type)) continue;
+          data = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
+        } catch (e) { /* أعد المحاولة */ }
+      }
+      if (data) Array.from(doc.images).forEach(i => { if (i.src === src) i.src = data; });
+    }));
+    await Promise.race([Promise.all(Array.from(doc.images).map(i => i.decode ? i.decode().catch(() => {}) : null)), new Promise(r => setTimeout(r, 8000))]);
+    return !missingImages(doc).length;
+  }
+
   /** بعد تحميل المعاينة: انتظر الخطوط ثم وزّع الكتل على صفحات A4. */
   async function preparePreview(ov, fr) {
     const doc = fr.contentDocument;
@@ -256,6 +275,7 @@
       ev.preventDefault();
       const el = doc.getElementById(linkTo(a)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    await embedImages(doc);
     fitPreview(fr);
     ovLabel(ov, `${S.fmtInt(res.pages)} صفحة`);
     ov.querySelectorAll('[data-ov="print"],[data-ov="pdf"]').forEach(b => { b.disabled = false; });
@@ -275,6 +295,7 @@
     const prevZoom = host.style.zoom; host.style.zoom = '1'; doc.body.classList.add('capturing');
     try {
       await Pg.fontsReady(doc);
+      if (missingImages(doc).length && !(await embedImages(doc))) throw new Error('لم تُحمَّل صور التقرير، أعد المحاولة');
       const imgs = [], links = pages.map(() => []);
       // روابط المحتويات: موضع كل رابط والصفحة التي يفتحها (نِسب من أبعاد الصفحة)
       pages.forEach((pg, i) => pg.querySelectorAll(LINKS).forEach(a => {
@@ -290,7 +311,7 @@
         canvas.width = 1; canvas.height = 1;   // حرّر الذاكرة قبل الصفحة التالية
       }
       const pdf = PW.build(imgs, { widthPt: land ? PW.A4.h : PW.A4.w, heightPt: land ? PW.A4.w : PW.A4.h, title: `${model.title} — ${model.meta.reportNo}`, author: model.meta.generatedBy || '', subject: 'لجنة دعم ومراقبة الامتحانات' });
-      download(new Blob([pdf], { type: 'application/pdf' }), `UTAS-${model.fileTag || 'ExamReport'}-${model.meta.reportNo}.pdf`);
+      download(new Blob([pdf], { type: 'application/pdf' }), `${M.fileName(model)}.pdf`);
       ovLabel(ov, `تم إنشاء الملف (${S.fmtInt(pages.length)} صفحة)`);
       app.log('تنزيل تقرير PDF', `${model.title} — ${model.meta.reportNo}`);
     } catch (e) {
@@ -304,7 +325,7 @@
     if (!checkBeforeReport(!!preModel)) return;
     status('');
     const model = preModel || buildModel();
-    const html = H.render(model, { base: new URL('.', document.baseURI).href });
+    const html = H.render(model, { base: new URL('.', document.baseURI).href, fileName: M.fileName(model) });
     closeOverlay();
     const ov = document.createElement('div'); ov.className = 'st-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'معاينة التقرير');
     ov.innerHTML = `<div class="st-ov-bar"><strong>${esc(model.title)}</strong><span class="st-ov-no">${esc(model.meta.reportNo)}</span><span class="st-ov-pages" role="status" aria-live="polite">جارٍ تجهيز الصفحات…</span><span class="st-ov-sp"></span><button type="button" class="st-btn primary" data-ov="pdf" disabled>تنزيل PDF</button><button type="button" class="st-btn" data-ov="print" disabled>طباعة</button>${can('exportXlsx') ? '<button type="button" class="st-btn" data-ov="xlsx">Excel</button>' : ''}<button type="button" class="st-btn ghost" data-ov="close">إغلاق</button></div><iframe class="st-frame" title="معاينة التقرير"></iframe>`;
@@ -321,7 +342,8 @@
       else if (b.dataset.ov === 'print') {
         try {
           const w = fr.contentWindow; const host = w.document.getElementById('pages'); const z = host.style.zoom; host.style.zoom = '1';
-          const restore = () => { host.style.zoom = z; w.removeEventListener('afterprint', restore); };
+          const oldTitle = document.title; document.title = M.fileName(model);   // الاسم المقترح للملف عند «حفظ كملف PDF»
+          const restore = () => { host.style.zoom = z; document.title = oldTitle; w.removeEventListener('afterprint', restore); };
           w.addEventListener('afterprint', restore);
           w.focus(); w.print();
         } catch (e) { console.error(e); ovLabel(ov, 'تعذّرت الطباعة من المعاينة'); }

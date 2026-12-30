@@ -100,6 +100,13 @@
     return (nm + ' ' + y).trim();
   };
 
+  /** اسم الملف (PDF وExcel والطباعة): عنوان التقرير - الفصل [- النطاق إن كان مصفّى]، بلا رموز ممنوعة في أسماء الملفات. */
+  M.fileName = function (model) {
+    const m = model.meta || {}, U = root.UTASI18N, tt = x => (U && model.lang === 'en' ? U.t(x) : x);
+    return [model.title, tt(m.termCover || ''), m.scopePartial ? m.scopeText : ''].filter(Boolean).join(' - ')
+      .replace(/<[^>]*>/g, '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\/\\]/g, '-').replace(/:/g, '.').replace(/[*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120).trim();
+  };
+
   M.describeScope = function (f, range, ds) {
     f = f || {};
     const parts = [];
