@@ -15,6 +15,8 @@ const STORE_KEYS = {
   beepStartDuration: "finalExamTimer.beepStartDuration",
   beepHalfDuration: "finalExamTimer.beepHalfDuration",
   beepFifteenDuration: "finalExamTimer.beepFifteenDuration",
+  beepAbsenceDuration: "finalExamTimer.beepAbsenceDuration",
+  beepAbsenceEnabled: "finalExamTimer.beepAbsenceEnabled",
   beepEndDuration: "finalExamTimer.beepEndDuration",
   beepStartEnabled: "finalExamTimer.beepStartEnabled",
   beepHalfEnabled: "finalExamTimer.beepHalfEnabled",
@@ -295,14 +297,14 @@ function getAttendanceTimeMinutes(){
   return Number.isFinite(n) && n > 0 ? n : 30;
 }
 function getBeepDurationSetting(kind){
-  const map = { start: [STORE_KEYS.beepStartDuration, "beepStartDuration", 3], half: [STORE_KEYS.beepHalfDuration, "beepHalfDuration", 3], fifteen: [STORE_KEYS.beepFifteenDuration, "beepFifteenDuration", 1], end: [STORE_KEYS.beepEndDuration, "beepEndDuration", 10] };
+  const map = { start: [STORE_KEYS.beepStartDuration, "beepStartDuration", 3], half: [STORE_KEYS.beepHalfDuration, "beepHalfDuration", 3], fifteen: [STORE_KEYS.beepFifteenDuration, "beepFifteenDuration", 1], end: [STORE_KEYS.beepEndDuration, "beepEndDuration", 10], absence: [STORE_KEYS.beepAbsenceDuration, "beepAbsenceDuration", 1] };
   const item = map[kind] || map.half;
   const raw = (cloudSettingsCache && cloudSettingsCache[item[1]]) || localStorage.getItem(item[0]) || String(item[2]);
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : item[2];
 }
 function isBeepEnabled(kind){
-  const map = { start: [STORE_KEYS.beepStartEnabled, "beepStartEnabled"], half: [STORE_KEYS.beepHalfEnabled, "beepHalfEnabled"], fifteen: [STORE_KEYS.beepFifteenEnabled, "beepFifteenEnabled"], end: [STORE_KEYS.beepEndEnabled, "beepEndEnabled"] };
+  const map = { start: [STORE_KEYS.beepStartEnabled, "beepStartEnabled"], half: [STORE_KEYS.beepHalfEnabled, "beepHalfEnabled"], fifteen: [STORE_KEYS.beepFifteenEnabled, "beepFifteenEnabled"], end: [STORE_KEYS.beepEndEnabled, "beepEndEnabled"], absence: [STORE_KEYS.beepAbsenceEnabled, "beepAbsenceEnabled"] };
   const item = map[kind] || map.half;
   const cloudVal = cloudSettingsCache ? cloudSettingsCache[item[1]] : undefined;
   const localVal = localStorage.getItem(item[0]);
@@ -614,7 +616,8 @@ function initCloudSync(){
       if (settings.beepFifteenDuration) localStorage.setItem(STORE_KEYS.beepFifteenDuration, String(settings.beepFifteenDuration));
       if (settings.beepEndDuration) localStorage.setItem(STORE_KEYS.beepEndDuration, String(settings.beepEndDuration));
       if (settings.timerPosition) localStorage.setItem(STORE_KEYS.timerPosition, String(settings.timerPosition));
-      ["Start","Half","Fifteen","End"].forEach(k => { const prop = "beep" + k + "Enabled"; const key = STORE_KEYS["beep" + k + "Enabled"]; if (settings[prop] !== undefined && key) localStorage.setItem(key, String(settings[prop])); });
+      if (settings.beepAbsenceDuration) localStorage.setItem(STORE_KEYS.beepAbsenceDuration, String(settings.beepAbsenceDuration));
+      ["Start","Half","Fifteen","End","Absence"].forEach(k => { const prop = "beep" + k + "Enabled"; const key = STORE_KEYS["beep" + k + "Enabled"]; if (settings[prop] !== undefined && key) localStorage.setItem(key, String(settings[prop])); });
       if (settings.updatedAt) localStorage.setItem("finalExamTimer.exams.updatedAt", String(settings.updatedAt));
       suppressCloudSave = false;
       const cloudRows = parseCloudRowsFromSettings(settings);
@@ -940,7 +943,7 @@ function playBeep(durationSeconds = 1, tone = "beep"){
     }
   } catch {}
 }
-const BEEP_KINDS = ["start", "half", "fifteen", "end", "support"];   // support: إشعار جديد في صفحة اللجنة
+const BEEP_KINDS = ["start", "half", "fifteen", "end", "absence", "support"];   // absence: طلب إعادة إدخال الغياب في القاعة، support: إشعار جديد في صفحة اللجنة
 function getBeepTone(kind){
   let m = cloudSettingsCache && cloudSettingsCache.beepTones;
   if (!m) { try { m = JSON.parse(localStorage.getItem(STORE_KEYS.beepTones) || "null"); } catch {} }
@@ -1500,7 +1503,9 @@ function fitCourseColumns(count){
   if (count <= 1) cards.style.gridTemplateColumns = "1fr";
   else if (count === 2) cards.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
   else if (count === 3) cards.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+  else if (count === 5 || count === 6) cards.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
   else cards.style.gridTemplateColumns = "repeat(4, minmax(0, 1fr))";
+  cards.closest(".exam-view")?.classList.toggle("two-rows", count > 4);
   cards.style.gridAutoFlow = "row";
 }
 
@@ -1604,6 +1609,7 @@ function setSupportRequestContentStep(step, data={}){
       <button data-type="استدعاء مدرس المقرر" class="secondary-btn" type="button">استدعاء مدرس المقرر</button>
       <button data-type="دورة مياه" class="secondary-btn" type="button">دورة مياه</button>
       <button data-type="حالة مرضية" class="secondary-btn" type="button">حالة مرضية</button>
+      <button data-type="تعديل الغياب" class="secondary-btn" type="button">تعديل الغياب</button>
       <button data-type="استفسار" class="secondary-btn" type="button">استفسار</button>
     </div>`;
   } else if (step === "course") {
@@ -1677,6 +1683,7 @@ function initSupportRequestModal(){
     if (btn.dataset.step === "types") return setSupportRequestContentStep("types");
     if (btn.dataset.type) {
       const type = btn.dataset.type;
+      if (type === ABSENCE_CALL && !attendanceSubmitted) return showAppToast("لم يُسجَّل غياب هذه القاعة بعد.", 3000);
       currentSupportDraft = { ...(currentSupportDraft || {}), type };
       if (type === "استدعاء مدرس المقرر" && groupCourses(activePeriodExams).length > 1) return setSupportRequestContentStep("course");
       if (type === "استدعاء مدرس المقرر") {
@@ -1735,6 +1742,7 @@ function watchHallSupportAcks(){
       if (data.acknowledged && !data.displaySeenAck) {
         const ackMsg = data.kind === "absence"
           ? "تم استلام الغياب من قبل اللجنة"
+          : data.type === ABSENCE_CALL ? "أتاحت اللجنة تعديل الغياب"
           : (data.kind === "earlyFinish" ? "تم علم اللجنة بانتهاء الاختبار المحدد" : "تم استلام طلبك من لجنة الدعم.");
         showAppToast(ackMsg, 3000);
         ref.set({ displaySeenAck: true }, { merge:true }).catch(()=>{});
@@ -1754,8 +1762,8 @@ function supportRequestHtml(id, req, live){
   const was = req.originalType && req.originalType !== req.type ? ` — عُدّل من: ${escapeHtml(req.originalType)}` : "";
   const acts = !editable ? "" : req.cancelled
     ? `<button type="button" class="note-act" data-restore-id="${escapeHtml(id)}">تراجع</button>`
-    : `${req.kind === "earlyFinish" ? "" : `<button type="button" class="note-act" data-edit-id="${escapeHtml(id)}">تعديل</button>`}<button type="button" class="note-act danger" data-cancel-id="${escapeHtml(id)}">حذف</button>`;
-  const badge = req.cancelled ? '<span class="received-badge is-off">محذوف</span>' : req.acknowledged ? '<span class="received-badge">تم الاستلام</span>' : live === false ? "" : `<button type="button" class="ack-btn" data-ack-id="${escapeHtml(id)}" title="استلام">✓</button>`;
+    : `${req.kind === "earlyFinish" || req.type === ABSENCE_CALL ? "" : `<button type="button" class="note-act" data-edit-id="${escapeHtml(id)}">تعديل</button>`}<button type="button" class="note-act danger" data-cancel-id="${escapeHtml(id)}">حذف</button>`;
+  const badge = req.cancelled ? '<span class="received-badge is-off">محذوف</span>' : req.acknowledged ? `<span class="received-badge">${req.type === ABSENCE_CALL ? "أُتيح التعديل" : "تم الاستلام"}</span>` : live === false ? "" : req.type === ABSENCE_CALL ? `<button type="button" class="ack-btn reopen-btn" data-reopen-call="${escapeHtml(id)}">إعادة الغياب</button>` : `<button type="button" class="ack-btn" data-ack-id="${escapeHtml(id)}" title="استلام">✓</button>`;
   return `<article class="support-notification ${req.cancelled ? 'is-cancelled' : ''} ${req.acknowledged ? 'is-acknowledged' : ''} ${req.kind === 'absence' ? 'is-absence' : ''} ${req.kind === 'earlyFinish' ? 'is-early-finish' : ''}">
     <div><strong>قاعة ${escapeHtml(req.hall || "")}</strong><span>${escapeHtml(label)}</span><small>${escapeHtml(toArabicDigits(time))} — ${escapeHtml(req.periodText || "")}${was}</small></div>
     <div class="note-acts">${badge}${acts}</div>
@@ -1853,6 +1861,7 @@ function initSupportPage(){
     try { await supportRequestsCollection().doc(btn.dataset.ackId).set({ acknowledged:true, status:"acknowledged", acknowledgedAtMs:Date.now() }, { merge:true }); }
     catch(err){ console.error(err); alert("تعذر تأكيد الاستلام."); }
   });
+  document.getElementById("supportNotifications")?.addEventListener("click", e => { const b = e.target.closest("[data-reopen-call]"); if (b) reopenByCall(b); });
   document.getElementById("supportNotifications")?.addEventListener("click", e => onCallAction(e, supportRowsCache));
   document.getElementById("supportHallStats")?.addEventListener("click", e => {
     const b = e.target.closest("[data-hall-msg],[data-hall-reopen]"); if (!b) return;
@@ -1863,6 +1872,7 @@ function initSupportPage(){
 }
 
 // ===== تعديل الاستدعاءات وحذفها (من له صلاحية الإدارة وحده). المحذوف يبقى في السجل ولا يدخل الإحصائيات والتقارير
+const ABSENCE_CALL = "تعديل الغياب";   // تطلبه القاعة، فيتيح أي عضو في صفحة اللجنة إدخال الغياب من جديد
 const CALL_TYPES = ["حالة غش", "اشتباه غش", "استدعاء مدرس المقرر", "دورة مياه", "حالة مرضية", "استفسار"];
 const TEACHER_REASONS = ["التعرف على طالب", "استفسار متعلق بالامتحان"];
 let callEditing = null;
@@ -1999,10 +2009,34 @@ async function reopenHallAttendance(hall){
     const batch = cloudDb.batch(), now = Date.now(), by = opsActor();
     batch.set(attendanceReportsCollection().doc(rep.id), { reopenedAtMs: Math.max(now, Number(rep.submittedAtMs || 0) + 1), reopenedBy: by }, { merge: true });
     supportAbsenceRequestsCache.filter(r => r.hall === hall && keys.has(r.examKey)).forEach(r => batch.set(supportRequestsCollection().doc(r.id), { cancelled: true, editedAtMs: now, changedBy: by }, { merge: true }));
+    supportRowsCache.filter(r => r.hall === hall && r.type === ABSENCE_CALL && !r.acknowledged && !r.cancelled).forEach(r => batch.set(supportRequestsCollection().doc(r.id), { acknowledged: true, status: "acknowledged", acknowledgedAtMs: now }, { merge: true }));
     await batch.commit();
     logAdminOperation("إعادة فتح الغياب", `قاعة ${hall} — ${entry[0]}`);
     showAppToast(`أُتيح إدخال الغياب لقاعة ${hall}`, 3000);
   } catch (err) { console.error(err); alert("تعذر إعادة فتح الغياب."); }
+}
+// استدعاء «تعديل الغياب»: زر «إعادة الغياب» على الإشعار نفسه لكل من في صفحة اللجنة (بالرمز المشترك أو بحساب).
+// القواعد لا تسمح لحامل الرمز بإعادة الفتح إلا لقاعة لها استدعاء من هذا النوع لم يُعالج بعد (reopenCallId).
+async function reopenByCall(btn){
+  const call = supportRowsCache.find(r => r.id === btn.dataset.reopenCall); if (!call || !cloudDb || !supportSessionActive()) return;
+  const rep = supportAttendanceReportsCache.filter(r => r.hall === call.hall && r.periodText === call.periodText && Number(r.examEndMs) === Number(call.examEndMs)).sort((a, b) => (b.submittedAtMs || 0) - (a.submittedAtMs || 0))[0];
+  if (!rep) return alert("لا يوجد غياب مسجّل لهذه القاعة.");
+  btn.disabled = true;
+  const manager = adminSessionActive(), by = manager ? opsActor() : "لجنة الدعم", now = Date.now();
+  const ack = { acknowledged: true, status: "acknowledged", acknowledgedAtMs: now }, ref = id => supportRequestsCollection().doc(id);
+  const others = supportRowsCache.filter(r => r.id !== call.id && r.type === ABSENCE_CALL && r.hall === call.hall && !r.acknowledged && !r.cancelled);
+  const keys = new Set((rep.details || []).map(d => d.examKey));
+  const notices = supportAbsenceRequestsCache.filter(r => r.hall === call.hall && keys.has(r.examKey));
+  try {
+    const batch = cloudDb.batch();
+    if (!attendanceIsReopened(rep)) batch.set(attendanceReportsCollection().doc(rep.id), { reopenedAtMs: Math.max(now, Number(rep.submittedAtMs || 0) + 1), reopenedBy: by, reopenCallId: call.id }, { merge: true });
+    batch.set(ref(call.id), ack, { merge: true });
+    await batch.commit();
+    // بلاغات الغياب السابقة تُلغى لتحل محلها الجديدة
+    await Promise.all([...notices.map(r => ref(r.id).set({ cancelled: true, editedAtMs: now, changedBy: by }, { merge: true })), ...others.map(r => ref(r.id).set(ack, { merge: true }))]);
+    if (manager) logAdminOperation("إعادة فتح الغياب", `قاعة ${call.hall} — ${call.periodText}`);
+    showAppToast(`أُتيح إدخال الغياب لقاعة ${call.hall}`, 3000);
+  } catch (err) { console.error(err); btn.disabled = false; alert("تعذر إعادة فتح الغياب."); }
 }
 // شاشة القاعة: عرض الإشعار حتى يضغط المراقب «تم الاطلاع»
 function watchHallMessage(){
@@ -2414,7 +2448,7 @@ function watchHallAttendance(){
     attendanceSubmitted = false; attendanceSubmitInProgress = false; attendanceReopened = d; attendanceModalShown = true;
     renderAttendanceModalRows();
     document.getElementById("attendanceModal")?.classList.remove("hidden");
-    playBeep(1);
+    playConfiguredBeep("absence");
   }, err => console.warn("Attendance watcher failed", err));
 }
 function renderAttendanceModalRows(){
@@ -3550,6 +3584,9 @@ function initTermSettings(){
   if (beepStartEnabledInput) beepStartEnabledInput.checked = isBeepEnabled("start");
   if (beepHalfEnabledInput) beepHalfEnabledInput.checked = isBeepEnabled("half");
   if (beepFifteenEnabledInput) beepFifteenEnabledInput.checked = isBeepEnabled("fifteen");
+  const beepAbsenceDurationInput = document.getElementById("beepAbsenceDurationInput"), beepAbsenceEnabledInput = document.getElementById("beepAbsenceEnabledInput");
+  if (beepAbsenceDurationInput) beepAbsenceDurationInput.value = String(getBeepDurationSetting("absence"));
+  if (beepAbsenceEnabledInput) beepAbsenceEnabledInput.checked = isBeepEnabled("absence");
   if (beepEndEnabledInput) beepEndEnabledInput.checked = isBeepEnabled("end");
   fillBeepTones();
   fillHallMsgSettings();
@@ -3660,7 +3697,8 @@ function initTermSettings(){
     const beepHalfDuration = beepHalfDurationInput ? beepHalfDurationInput.value.trim() : "3";
     const beepFifteenDuration = beepFifteenDurationInput ? beepFifteenDurationInput.value.trim() : "1";
     const beepEndDuration = beepEndDurationInput ? beepEndDurationInput.value.trim() : "10";
-    if (!beepStartDuration || Number(beepStartDuration) <= 0 || !beepHalfDuration || Number(beepHalfDuration) <= 0 || !beepFifteenDuration || Number(beepFifteenDuration) <= 0 || !beepEndDuration || Number(beepEndDuration) <= 0) return alert("يرجى إدخال مدد التنبيه الصوتي بالثواني.");
+    const beepAbsenceDuration = beepAbsenceDurationInput ? beepAbsenceDurationInput.value.trim() : "1", beepAbsenceEnabled = beepAbsenceEnabledInput ? beepAbsenceEnabledInput.checked : true;
+    if (!beepStartDuration || Number(beepStartDuration) <= 0 || !beepHalfDuration || Number(beepHalfDuration) <= 0 || !beepFifteenDuration || Number(beepFifteenDuration) <= 0 || !beepEndDuration || Number(beepEndDuration) <= 0 || !(Number(beepAbsenceDuration) > 0)) return alert("يرجى إدخال مدد التنبيه الصوتي بالثواني.");
     if (!requireCloudForSharedSave()) return;
     const beepStartEnabled = !!beepStartEnabledInput?.checked;
     const beepHalfEnabled = !!beepHalfEnabledInput?.checked;
@@ -3670,13 +3708,15 @@ function initTermSettings(){
     localStorage.setItem(STORE_KEYS.beepHalfDuration, beepHalfDuration);
     localStorage.setItem(STORE_KEYS.beepFifteenDuration, beepFifteenDuration);
     localStorage.setItem(STORE_KEYS.beepEndDuration, beepEndDuration);
+    localStorage.setItem(STORE_KEYS.beepAbsenceDuration, beepAbsenceDuration);
+    localStorage.setItem(STORE_KEYS.beepAbsenceEnabled, String(beepAbsenceEnabled));
     localStorage.setItem(STORE_KEYS.beepStartEnabled, String(beepStartEnabled));
     localStorage.setItem(STORE_KEYS.beepHalfEnabled, String(beepHalfEnabled));
     localStorage.setItem(STORE_KEYS.beepFifteenEnabled, String(beepFifteenEnabled));
     localStorage.setItem(STORE_KEYS.beepEndEnabled, String(beepEndEnabled));
     const beepTones = Object.fromEntries(BEEP_KINDS.map(k => [k, document.querySelector(`[data-tone="${k}"]`)?.value || "beep"]));
     localStorage.setItem(STORE_KEYS.beepTones, JSON.stringify(beepTones));
-    saveCloudSettings({ beepTones, beepStartDuration, beepHalfDuration, beepFifteenDuration, beepEndDuration, beepStartEnabled, beepHalfEnabled, beepFifteenEnabled, beepEndEnabled });
+    saveCloudSettings({ beepTones, beepStartDuration, beepHalfDuration, beepFifteenDuration, beepEndDuration, beepStartEnabled, beepHalfEnabled, beepFifteenEnabled, beepEndEnabled, beepAbsenceDuration, beepAbsenceEnabled });
     logAdminOperation("حفظ إعدادات التنبيهات الصوتية");
     alert("تم حفظ إعدادات التنبيهات الصوتية.");
   });

@@ -2352,3 +2352,41 @@ body.admin-mode{padding-bottom:0}
 #earlyFinishConfirm .support-question{margin:24px 0 0;text-align:center;font-size:clamp(18px,1.5vw,28px)!important;font-weight:700;line-height:1.6}
 #earlyFinishConfirm:not(.hidden)+.modal-actions{display:none}
 #earlyFinishConfirm .modal-actions{margin-top:22px}
+
+/* ===== v115: شاشة القاعة — مسافة واحدة بين كل الصناديق (الترويسة، صف القاعة، المؤقت، المقررات، شريط الحقوق) */
+@media(min-width:901px){
+  .display-shell.display-shell{--hall-gap:clamp(10px,1.5vh,16px);gap:var(--hall-gap)!important;padding-bottom:calc(var(--foot-h) + var(--hall-gap))!important}
+  .exam-view.exam-view.exam-view{gap:var(--hall-gap)!important;grid-template-rows:auto minmax(0,1fr) minmax(0,1.1fr)!important}
+  .exam-view.exam-view.exam-view.timer-position-top{grid-template-rows:auto minmax(0,1.1fr) minmax(0,1fr)!important}
+  .exam-view.exam-view.exam-view .meta-row{--box-h:clamp(54px,7.2vh,76px);height:var(--box-h)!important;margin:0!important}
+  .exam-view.exam-view.exam-view .meta-row>*{height:var(--box-h)!important;min-height:var(--box-h)!important}
+  .exam-view .course-cards{margin:0!important;overflow:clip;overflow-clip-margin:28px}
+  .exam-view .period-text{margin-top:clamp(6px,1.2vh,14px)!important}
+}
+@media(min-width:901px) and (max-height:820px){
+  .exam-view.exam-view.exam-view .timer-card{padding-block:6px;justify-content:center}
+  .exam-view.exam-view .timer-label{margin-block:0!important}
+  .exam-view.exam-view .timer-value{font-size:min(15.5vh,10.5vw)!important;line-height:1.05;margin-block:0!important}
+  .exam-view.exam-view .timer-value.timer-waiting{font-size:min(6vh,4vw)!important}
+  .exam-view.exam-view .timer-value.timer-ended{font-size:min(11vh,7vw)!important}
+  .exam-view.exam-view .period-text{margin-top:4px!important}
+}
+/* أكثر من أربعة مقررات: صفّان من البطاقات بمساحة أكبر واسم المقرر في سطرين كحد أقصى */
+@media(min-width:901px){
+  .exam-view.exam-view.exam-view.two-rows{grid-template-rows:auto minmax(0,1.35fr) minmax(0,1fr)!important}
+  .exam-view.exam-view.exam-view.two-rows.timer-position-top{grid-template-rows:auto minmax(0,1fr) minmax(0,1.35fr)!important}
+  .two-rows .course-cards{gap:var(--hall-gap)!important;grid-auto-rows:minmax(0,1fr)}
+  .two-rows .course-card.course-card{padding:clamp(6px,1vh,14px) clamp(12px,1.2vw,22px)!important;display:flex;flex-direction:column;justify-content:center}
+  .two-rows .course-info.course-info,.two-rows .sections-list{gap:clamp(2px,.5vh,8px)!important}
+  .two-rows .info-row{grid-template-columns:max-content minmax(0,1fr)!important;column-gap:10px;align-items:baseline}
+  .two-rows .info-label{font-size:min(1.75vh,1.1vw)!important;line-height:1.25!important}
+  .two-rows .info-value.info-value{font-size:min(2vh,1.25vw)!important;line-height:1.25!important}
+  .two-rows .info-value.course-name{font-size:min(2.2vh,1.35vw)!important;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-bottom:.28em;margin-bottom:-.28em}
+  .exam-view.exam-view.two-rows .timer-value{font-size:min(14vh,10vw)!important}
+  .exam-view.exam-view.two-rows .timer-value.timer-waiting{font-size:min(5.4vh,4vw)!important}
+  .exam-view.exam-view.two-rows .timer-value.timer-ended{font-size:min(10vh,7vw)!important}
+  .exam-view .hall-badge>*,.exam-view .total-students-card>*,.exam-view .absence-summary-card>*{position:relative;top:-.09em}
+}
+
+/* v116: زر إعادة الغياب على استدعاء «تعديل الغياب» */
+.ack-btn.reopen-btn.reopen-btn{width:auto!important;min-width:0!important;padding:0 16px!important;border-radius:12px!important;font-size:15px!important;font-weight:700;white-space:nowrap}

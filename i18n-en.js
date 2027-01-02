@@ -2585,6 +2585,30 @@ window.UTASI18N_EN = [
 "Could not send the request."
 ],
 [
+"طلب إعادة إدخال الغياب",
+"Request to re-enter absences"
+],
+[
+"تعديل الغياب",
+"Edit absences"
+],
+[
+"لم يُسجَّل غياب هذه القاعة بعد.",
+"Absences for this hall have not been recorded yet."
+],
+[
+"أتاحت اللجنة تعديل الغياب",
+"The committee has enabled editing absences"
+],
+[
+"أُتيح التعديل",
+"Editing enabled"
+],
+[
+"لا يوجد غياب مسجّل لهذه القاعة.",
+"No absences are recorded for this hall."
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

@@ -1,0 +1,44 @@
+'use strict';
+// v116: استدعاء «تعديل الغياب» من القاعة، و«إعادة الغياب» على الإشعار لأي عضو في صفحة اللجنة
+const L = require('./lib.js'); const S = require('../../stats-engine.js');
+let n = 0, failed = 0; const ok = (t, c, x) => { n++; if (!c) failed++; console.log((c ? '  ✓ ' : '  ✗ ') + t + (c ? '' : '  → ' + JSON.stringify(x))); };
+const D1 = '2027-01-04', D2 = '2027-01-06', row = (c, period, hall, date, sec) => ({ 'رمز المقرر': 'TEST10' + c, 'اسم المقرر': 'مقرر ' + c, 'الشعبة': String(sec || 1), 'اليوم': '', 'التاريخ': date, 'الفترة': period, 'عدد الطلاب': 20, 'القاعة': hall });
+const rows = [row(1, '8:00 - 10:00', 'C104', D1), row(2, '8:00 - 10:00', 'C104', D1), row(3, '8:00 - 10:00', 'C106', D1), row(4, '11:00 - 1:00', 'C106', D1), row(5, '2:00 - 4:00', 'B200', D1), row(6, '9:00 - 11:00', 'C104', D2), row(7, '8:00 - 10:00', 'C106', '2027-01-02')];
+const docs = x => Object.assign({ 'examData/main': { rowsJson: JSON.stringify(rows), rowCount: rows.length, updatedAt: 1, fileName: 't.xlsx' }, 'settings/config': { attendanceTime: '30', semester: 'خريف 2026', academicYear: '2026 - 2027', hallMsg: { items: { phone: { auto: false } } } } }, x || {});
+const at = (t, d) => Date.parse((d || D1) + 'T' + t + '+04:00'), full = p => p.evaluate(() => !!document.fullscreenElement), vis = (p, s) => p.$eval(s, e => !e.classList.contains('hidden') && e.getClientRects().length > 0), txt = (p, s) => p.$eval(s, e => e.innerText.replace(/\s+/g, ' ').trim());
+// ساعة قابلة للتقديم
+const skew = () => { const R = Date; window.__skew = 0; class F extends R { constructor(...a) { if (a.length === 0) super(R.now() + window.__skew); else super(...a); } static now() { return R.now() + window.__skew; } } window.Date = F; window.__wl = 0; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__wl++; const l = new EventTarget(); l.release = async () => { window.__wl--; l.dispatchEvent(new Event('release')); }; return l; } } }); };
+const jump = (p, min) => p.evaluate(m => { window.__skew += m * 60000; }, min).then(() => L.sleep(1600));
+const db = (p, k) => p.evaluate(k => window.__DB__.get(k), k), set = (p, k, v) => p.evaluate((k, v) => window.__dbSet(k, v), k, v), all = (p, c) => p.evaluate(c => [...window.__DB__.entries()].filter(x => x[0].startsWith(c + '/')).map(x => [x[0], x[1]]), c);
+(async () => {
+  const { server, base } = L.startServer(); const b = await L.launch(); const pages = [];
+  const page = async (t, d, opts) => { const p = await L.newPage(b, d || docs(), typeof t === 'number' ? t : at(t), Object.assign({ acceptDialogs: true }, opts)); await p.evaluateOnNewDocument(skew); await p.setViewport({ width: 1600, height: 900 }); pages.push(p); return p; };
+  const hall = async (t, h, d) => { const p = await page(t, d); await p.goto(base + '/', { waitUntil: 'load' }); await p.waitForFunction(() => document.querySelectorAll('#hallSelect option').length > 1, { timeout: 15000 }); await p.mouse.click(5, 850); await p.select('#hallSelect', h); await L.sleep(1300); return p; };
+  const support = async (t, d) => { const p = await page(t, d); await p.goto(base + '/#support', { waitUntil: 'load' }); await p.waitForSelector('#supportAccessCode', { visible: true }); await p.type('#supportAccessCode', 'any-code-1'); await p.keyboard.press('Enter'); await p.waitForSelector('#supportNotifications', { visible: true }); await L.sleep(1200); return p; };
+  const manager = async (t, d) => { const p = await page(t, d); await p.goto(base + '/#admin', { waitUntil: 'load' }); await p.waitForSelector('#loginBtn', { visible: true }); await p.click('#loginBtn'); await p.waitForSelector('[data-settings-section-target="hall-management"]', { visible: true }); await p.evaluate(() => { location.hash = 'support'; }); await p.waitForSelector('#supportNotifications', { visible: true }); await L.sleep(1200); return p; };
+  const call = (id, h, type, x) => ({ ['supportRequests/' + id]: Object.assign({ hall: h, type, kind: '', courseName: '', courseCode: '', gender: '', teacherReason: '', createdAtMs: at('08:20:00'), examEndMs: at('10:00:00'), periodText: '08:00 - 10:00', status: 'pending', acknowledged: false, acknowledgedAtMs: 0, displaySeenAck: false }, x) });
+  const key = { hall: 'C106', periodText: '08:00 - 10:00', examEndMs: at('10:00:00') };
+  console.log('— القاعة');
+  const h = await hall('08:20:00', 'C106'); const openTypes = async p => { await p.click('#supportCallBtn'); await p.click('#supportRequestContent [data-step="types"]'); await L.sleep(200); };
+  await openTypes(h); const types = await h.$$eval('#supportRequestContent [data-type]', b => b.map(x => x.textContent.trim())); ok('«تعديل الغياب» قبل «استفسار»', types.indexOf('تعديل الغياب') === types.indexOf('استفسار') - 1 && types.length === 6, types); await h.screenshot({ path: '/tmp/v116-types.png' });
+  await h.click('[data-type="تعديل الغياب"]'); await L.sleep(300); ok('قبل تسجيل الغياب: تنبيه ولا يُرسل', /لم يُسجَّل غياب/.test(await h.evaluate(() => document.body.innerText)) && !(await vis(h, '#supportRequestSubmit')));
+  await h.click('#supportRequestCancel'); await jump(h, 12); await L.sleep(500); await h.waitForSelector('#attendanceModal:not(.hidden)'); await h.$eval('[data-absence-input]', e => { e.value = '3'; }); await h.click('#attendanceSubmitBtn'); await L.sleep(700);
+  await openTypes(h); await h.click('[data-type="تعديل الغياب"]'); await L.sleep(200); await h.click('#supportRequestSubmit'); await L.sleep(500); let c = (await all(h, 'supportRequests')).find(x => x[1].type === 'تعديل الغياب'); ok('أُرسل الاستدعاء', !!c && c[1].hall === 'C106' && c[1].acknowledged === false, c);
+  const state = await h.evaluate(() => [...window.__DB__.entries()].filter(x => /^(attendanceReports|supportRequests)\//.test(x[0]))); const D = Object.assign(docs(), Object.fromEntries(state)), callId = c[0], repKey = state.find(x => x[0].startsWith('attendanceReports/'))[0];
+
+  console.log('— صفحة اللجنة: الرمز المشترك (أي عضو)');
+  const s = await support('08:33:00', D); ok('بدل «استلام» يظهر «إعادة الغياب»', await txt(s, '[data-reopen-call]') === 'إعادة الغياب' && !(await s.$(`[data-ack-id="${callId.split('/')[1]}"]`))); ok('ولا تظهر إعادة الغياب في جدول القاعات (للمدير فقط)', !(await s.$('[data-hall-reopen]'))); ok('وبقية الإشعارات كما هي', !!(await s.$('[data-ack-id]'))); await s.screenshot({ path: '/tmp/v116-support.png' });
+  await s.click('[data-reopen-call]'); await L.sleep(800); let rep = await db(s, repKey), cc = await db(s, callId); ok('أُعيد فتح الغياب والأعداد السابقة محفوظة', rep.reopenedAtMs > rep.submittedAtMs && rep.reopenedBy === 'لجنة الدعم' && rep.reopenCallId === callId.split('/')[1] && rep.totalAbsence === 3, rep); ok('والاستدعاء معالَج', cc.acknowledged === true && /أُتيح التعديل/.test(await txt(s, '#supportNotifications')) && !(await s.$('[data-reopen-call]')));
+  const notice = (await all(s, 'supportRequests')).filter(x => x[1].kind === 'absence'); ok('وبلاغ الغياب السابق ملغى', notice.length > 0 && notice.every(x => x[1].cancelled === true && x[1].changedBy === 'لجنة الدعم'), notice);
+
+  console.log('— القاعة بعد الإتاحة');
+  for (const [k, v] of await s.evaluate(() => [...window.__DB__.entries()].filter(x => /^(attendanceReports|supportRequests)\//.test(x[0])))) await set(h, k, v); await L.sleep(900);
+  ok('تفتح نافذة الغياب بالعدد السابق', await vis(h, '#attendanceModal') && await h.$eval('[data-absence-input]', e => e.value) === '3'); await h.$eval('[data-absence-input]', e => { e.value = '1'; }); await h.click('#attendanceSubmitBtn'); await L.sleep(700); rep = await db(h, repKey); ok('ويُحفظ العدد الجديد', rep.totalAbsence === 1 && !rep.reopenedAtMs, rep);
+  await openTypes(h); await h.click('[data-type="تعديل الغياب"]'); await L.sleep(200); ok('ويمكن طلبه مرة أخرى', await vis(h, '#supportRequestSubmit')); await h.click('#supportRequestCancel');
+
+  console.log('— مدير النظام');
+  const m = await manager('08:33:00', D); ok('الزر على الإشعار، وزر جدول القاعات باقٍ كما كان', !!(await m.$('[data-reopen-call]')) && !!(await m.$('[data-hall-reopen="C106"]'))); ok('يحذف الاستدعاء ولا يغيّر نوعه', !!(await m.$(`[data-cancel-id="${callId.split('/')[1]}"]`)) && !(await m.$(`[data-edit-id="${callId.split('/')[1]}"]`)));
+  await m.click('[data-hall-reopen="C106"]'); await L.sleep(300); await m.click('#confirmYesBtn'); await L.sleep(700); cc = await db(m, callId); rep = await db(m, repKey); ok('زره القديم يعمل ويُنهي الاستدعاء معه', rep.reopenedAtMs > 0 && /@/.test(rep.reopenedBy) && cc.acknowledged === true, [rep.reopenedBy, cc]);
+  const errs = pages.flatMap(x => x.__errors).filter(e => !/404/.test(e)); ok('لا أخطاء', errs.length === 0, errs.slice(0, 4));
+  await b.close(); server.close(); console.log(`${n - failed}/${n} اختبارًا ناجحًا`); process.exit(failed ? 1 : 0);
+})().catch(e => { console.error('HARNESS ERROR', e); process.exit(2); });

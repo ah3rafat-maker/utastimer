@@ -320,7 +320,7 @@ service cloud.firestore {
       allow get: if true;                 // الشاشة تتابع حالة طلباتها بمعرّفها
       allow list: if canReadOps();        // القائمة الكاملة للمطّلعين على الإحصائيات ولجنة الدعم فقط
       allow create: if validSupportRequest();
-      allow update: if displayAckUpdate() || displayResend() || (isStaff() && staffAckUpdate()) || (isManager() && staffCallEdit());
+      allow update: if displayAckUpdate() || displayResend() || (isStaff() && staffAckUpdate()) || (isManager() && staffCallEdit()) || (isSupport() && absenceNoticeCancel());
       allow delete: if isManager();
     }
 
@@ -379,6 +379,17 @@ service cloud.firestore {
                   && okStr(d.get('teacherReason', ''), 100)));
     }
 
+    // لجنة الدعم بالرمز: إلغاء بلاغ الغياب السابق لقاعة أُعيد فتح غيابها، أثناء الاختبار فقط
+    function absenceNoticeCancel() {
+      let d = request.resource.data;
+      return d.diff(resource.data).affectedKeys().hasOnly(['cancelled', 'editedAtMs', 'changedBy'])
+        && resource.data.get('kind', '') == 'absence'
+        && resource.data.examEndMs > nowMs() - 600000
+        && d.cancelled == true
+        && d.changedBy == 'لجنة الدعم'
+        && nearNow(d.editedAtMs, 900000, 900000);
+    }
+
     // الشاشة: إعادة إرسال بلاغ ألغته اللجنة (غياب أُعيد فتحه، أو إنهاء شعبة أُلغي) للقاعة والشعبة نفسيهما
     function displayResend() {
       return resource.data.get('cancelled', false) == true
@@ -401,7 +412,8 @@ service cloud.firestore {
       allow list: if canReadOps();
       allow create: if validAttendance();
       // إعادة فتح الغياب: يضع المدير علامة reopenedAtMs، ثم تستبدل شاشة القاعة نفسها التقرير مرة واحدة فتزول العلامة
-      allow update: if attendanceResubmit() || isManager();
+      // ولجنة الدعم بالرمز: فقط إن طلبت القاعة نفسها «تعديل الغياب» ولم يُعالج طلبها بعد
+      allow update: if attendanceResubmit() || isManager() || (isSupport() && reopenByCall());
       allow delete: if isManager();
     }
 
@@ -419,6 +431,20 @@ service cloud.firestore {
         && okStr(d.get('sessionId', ''), 100)
         && okStr(d.get('date', ''), 20)
         && d.details is list && d.details.size() <= 60;
+    }
+
+    function reopenByCall() {
+      let d = request.resource.data;
+      let r = resource.data;
+      let c = get(/databases/$(database)/documents/supportRequests/$(d.reopenCallId)).data;
+      return d.diff(r).affectedKeys().hasOnly(['reopenedAtMs', 'reopenedBy', 'reopenCallId'])
+        && okStr(d.reopenCallId, 100)
+        && d.reopenedBy == 'لجنة الدعم'
+        && nearNow(d.reopenedAtMs, 900000, 900000) && d.reopenedAtMs > r.submittedAtMs
+        && r.examEndMs > nowMs() - 600000
+        && c.type == 'تعديل الغياب' && c.get('kind', '') == ''
+        && c.hall == r.hall && c.periodText == r.periodText && c.examEndMs == r.examEndMs
+        && c.acknowledged == false && c.get('cancelled', false) == false;
     }
 
     function attendanceResubmit() {
