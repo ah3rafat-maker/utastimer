@@ -2393,6 +2393,106 @@ window.UTASI18N_EN = [
 "Message from the Exam Support and Proctoring Committee"
 ],
 [
+"رسائل القاعات",
+"Hall messages"
+],
+[
+"ظهور الرسائل في القاعات",
+"Show messages in halls"
+],
+[
+"صوت رسائل اللجنة (ثانية)",
+"Committee message sound (seconds)"
+],
+[
+"حفظ رسائل القاعات",
+"Save hall messages"
+],
+[
+"تم حفظ رسائل القاعات.",
+"Hall messages saved."
+],
+[
+"تظهر تلقائيًا",
+"Show automatically"
+],
+[
+"بعد البدء (دقيقة)",
+"After start (minutes)"
+],
+[
+"ترك الهاتف",
+"Phone reminder"
+],
+[
+"مفعلة",
+"On"
+],
+[
+"موقوفة",
+"Off"
+],
+[
+"الزملاء المراقبون الكرام، نقدّر تعاونكم في وضع الهاتف جانبًا حتى نهاية الاختبار. شكرًا لكم.",
+"Dear invigilators, we appreciate your cooperation in keeping phones aside until the exam ends. Thank you."
+],
+[
+"يرجى مراجعة بيانات الغياب.",
+"Please review the absence data."
+],
+[
+"سيصل إليكم أحد أعضاء اللجنة الآن.",
+"A committee member is on the way to you."
+],
+[
+"يرجى التواصل مع لجنة دعم ومراقبة الامتحانات.",
+"Please contact the Exam Support and Proctoring Committee."
+],
+[
+"صفارة قصيرة",
+"Short beep"
+],
+[
+"دينغ دونغ",
+"Ding dong"
+],
+[
+"ثلاث نغمات",
+"Three notes"
+],
+[
+"جرس",
+"Bell"
+],
+[
+"نغمة هادئة",
+"Soft tone"
+],
+[
+"منبّه رقمي",
+"Digital alarm"
+],
+[
+"إنذار",
+"Siren"
+],
+[
+"النغمة",
+"Tone"
+],
+[
+"استماع",
+"Listen"
+],
+[
+"إشعار جديد في صفحة اللجنة",
+"New notification on the committee page"
+],
+[
+"هادئة جدًا",
+"Very soft"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

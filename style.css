@@ -2341,3 +2341,10 @@ body.admin-mode{padding-bottom:0}
 .hall-message-bar button:focus-visible{outline:3px solid #E8731A;outline-offset:2px}
 .hall-msg-count{text-align:left;color:#5B6472;font-size:13px;margin-top:4px}
 @media(max-width:700px){.hall-message-bar{gap:10px;padding:6px 10px}.hall-message-bar button{font-size:15px;padding:9px 14px}.hall-message-body strong{font-size:12px}}
+.hall-msg-rows{display:flex;flex-direction:column;gap:12px;margin:12px 0 16px}
+.hall-msg-row{display:flex;flex-direction:column;gap:10px;background:#F5F8FC;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.hall-msg-row>input{width:100%;box-sizing:border-box}
+.hall-msg-auto{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.hall-msg-auto label:not(.switch-line){display:flex!important;flex-direction:row!important;align-items:center;gap:8px;margin:0!important}
+.hall-msg-auto input[type=number]{width:72px!important}.hall-msg-auto select{width:auto!important;min-width:130px}
+.hall-msg-auto [data-tone-play]{min-height:0!important;padding:8px 14px!important}

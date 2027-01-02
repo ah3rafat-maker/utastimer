@@ -8,6 +8,8 @@ const STORE_KEYS = {
   fileName: "finalExamTimer.exams.fileName",
   examsMirror: "examTimerData",
   attendanceTime: "finalExamTimer.attendanceTime",
+  hallMsg: "finalExamTimer.hallMsg",
+  beepTones: "finalExamTimer.beepTones",
   supportChairName: "finalExamTimer.supportChairName",
   supportChairTitle: "finalExamTimer.supportChairTitle",
   beepStartDuration: "finalExamTimer.beepStartDuration",
@@ -296,7 +298,7 @@ function isBeepEnabled(kind){
   return raw !== "false" && raw !== "0";
 }
 function playConfiguredBeep(kind){
-  if (isBeepEnabled(kind)) playBeep(getBeepDurationSetting(kind));
+  if (isBeepEnabled(kind)) playBeep(getBeepDurationSetting(kind), getBeepTone(kind));
 }
 function attendanceReportsCollection(){
   if (!cloudDb) return null;
@@ -586,6 +588,8 @@ function initCloudSync(){
       if (settings.semester) localStorage.setItem(STORE_KEYS.semester, String(settings.semester));
       if (settings.academicYear) localStorage.setItem(STORE_KEYS.academicYear, String(settings.academicYear));
       if (settings.fileName) localStorage.setItem(STORE_KEYS.fileName, String(settings.fileName));
+      if (settings.beepTones) localStorage.setItem(STORE_KEYS.beepTones, JSON.stringify(settings.beepTones));
+      if (settings.hallMsg) localStorage.setItem(STORE_KEYS.hallMsg, JSON.stringify(settings.hallMsg));
       if (settings.attendanceTime) localStorage.setItem(STORE_KEYS.attendanceTime, String(settings.attendanceTime));
       if (settings.supportChairName) localStorage.setItem(STORE_KEYS.supportChairName, String(settings.supportChairName));
       if (settings.supportChairTitle) localStorage.setItem(STORE_KEYS.supportChairTitle, String(settings.supportChairTitle));
@@ -883,29 +887,57 @@ function unlockAudio(){
     if (audioCtx.state === "suspended") audioCtx.resume();
   } catch {}
 }
-function playBeep(durationSeconds = 1){
+// نغمات التنبيه: تُولَّد في المتصفح بلا ملفات. كل نغمة نوتات [التردد، البداية، الطول، القوة] تتكرر كل period ثانية حتى انتهاء المدة
+const BEEP_TONES = {
+  beep: { label: "صفارة قصيرة", type: "sine", period: 0.45, notes: [[900, 0, 0.34, 0.35]] },
+  chime: { label: "دينغ دونغ", type: "sine", period: 1.7, ring: true, notes: [[784, 0, 0.7, 0.38], [587, 0.5, 1, 0.38]] },
+  triple: { label: "ثلاث نغمات", type: "sine", period: 1.4, notes: [[523, 0, 0.28, 0.35], [659, 0.24, 0.28, 0.35], [784, 0.48, 0.55, 0.38]] },
+  bell: { label: "جرس", type: "sine", period: 1.7, ring: true, notes: [[880, 0, 1.5, 0.32], [1760, 0, 0.9, 0.12], [2429, 0, 0.5, 0.08]] },
+  soft: { label: "نغمة هادئة", type: "sine", period: 1.6, soft: true, notes: [[440, 0, 1.2, 0.3], [660, 0.1, 1.1, 0.12]] },
+  whisper: { label: "هادئة جدًا", type: "sine", period: 2, soft: true, notes: [[392, 0, 1.6, 0.07], [523, 0.15, 1.4, 0.03]] },
+  digital: { label: "منبّه رقمي", type: "square", period: 0.9, notes: [[1175, 0, 0.12, 0.2], [1175, 0.18, 0.12, 0.2], [1175, 0.36, 0.12, 0.2]] },
+  alarm: { label: "إنذار", type: "triangle", period: 0.6, notes: [[960, 0, 0.28, 0.4], [720, 0.3, 0.28, 0.4]] }
+};
+let beepOutput = null;
+function playBeep(durationSeconds = 1, tone = "beep"){
   try {
     unlockAudio();
     if (!audioCtx || audioCtx.state === "suspended") return;
-    const now = audioCtx.currentTime;
-    const pulse = 0.45;
-    let t = now;
-    while (t < now + durationSeconds) {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(900, t);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.35, t + 0.03);
-      gain.gain.setValueAtTime(0.35, Math.min(t + 0.26, now + durationSeconds));
-      gain.gain.exponentialRampToValueAtTime(0.0001, Math.min(t + 0.34, now + durationSeconds));
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(t);
-      osc.stop(Math.min(t + 0.36, now + durationSeconds) + 0.03);
-      t += pulse;
+    const d = BEEP_TONES[tone] || BEEP_TONES.beep, now = audioCtx.currentTime;
+    if (beepOutput) { try { beepOutput.disconnect(); } catch {} }   // نغمة جديدة توقف السابقة
+    const out = beepOutput = audioCtx.createGain();
+    out.connect(audioCtx.destination);
+    for (let t = now; t < now + durationSeconds - 0.01; t += d.period) {
+      for (const [freq, at, len, power] of d.notes) {
+        const a = t + at, attack = d.soft ? 0.25 : 0.02;
+        if (at && t > now && a >= now + durationSeconds) continue;    // الدورة الأولى كاملة دائمًا
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.type = d.type;
+        osc.frequency.setValueAtTime(freq, a);
+        gain.gain.setValueAtTime(0.0001, a);
+        gain.gain.exponentialRampToValueAtTime(power, a + attack);
+        if (!d.ring) gain.gain.setValueAtTime(power, a + Math.max(attack, len - (d.soft ? 0.5 : 0.08)));   // ثابتة ثم تخفت؛ والجرس يخفت تدريجيًا
+        gain.gain.exponentialRampToValueAtTime(0.0001, a + len);
+        osc.connect(gain); gain.connect(out);
+        osc.start(a); osc.stop(a + len + 0.03);
+      }
     }
   } catch {}
+}
+const BEEP_KINDS = ["start", "half", "fifteen", "end", "support"];   // support: إشعار جديد في صفحة اللجنة
+function getBeepTone(kind){
+  let m = cloudSettingsCache && cloudSettingsCache.beepTones;
+  if (!m) { try { m = JSON.parse(localStorage.getItem(STORE_KEYS.beepTones) || "null"); } catch {} }
+  return m && BEEP_TONES[m[kind]] ? m[kind] : "beep";
+}
+function toneOptions(value){ return Object.entries(BEEP_TONES).map(([k, t]) => `<option value="${k}"${k === value ? " selected" : ""}>${escapeHtml(t.label)}</option>`).join(""); }
+function fillBeepTones(){ BEEP_KINDS.forEach(k => { const s = document.querySelector(`[data-tone="${k}"]`); if (s) s.innerHTML = toneOptions(getBeepTone(k)); }); }
+function initBeepTones(){
+  document.querySelector('[data-settings-section="timer-alerts"]')?.addEventListener("click", e => {
+    const b = e.target.closest("[data-tone-play]"); if (!b) return;
+    const row = b.closest(".alert-setting-row, .hall-msg-row"), sec = row.matches(".hall-msg-row") ? Number(document.getElementById("hallMsgSoundSec").value) || 1 : Number(row.querySelector('input[type="number"]')?.value) || 2;
+    playBeep(Math.min(sec, 3), row.querySelector("[data-tone]").value);
+  });
 }
 function bindAudioUnlock(){
   ["pointerdown", "keydown", "touchstart"].forEach(evt => {
@@ -1018,7 +1050,12 @@ function initHallScreen(){
   document.addEventListener("pointerdown", () => { if (hallIdleTouchedAt) hallIdleTouchedAt = Date.now(); }, { passive: true });
   detectAutoFullscreen();
   document.getElementById("screenHallSelect")?.addEventListener("change", e => {
-    const hall = e.target.value; if (!hall) return;
+    const hall = e.target.value;
+    e.target.blur();
+    if (!hall) {                                // «كل القاعات»: الجهاز لم يعد مخصصًا لقاعة
+      [STORE_KEYS.screenHall, STORE_KEYS.lastHall].forEach(k => localStorage.removeItem(k));
+      populateHalls(false); return;
+    }
     unlockAudio();
     if (getAvailableHalls().includes(hall)) { openHallFullscreen(hall); return; }
     setScreenHall(hall); populateHalls(false);
@@ -1034,7 +1071,7 @@ function paintScreenHallBar(show){
   if (!show || document.activeElement === sel) return;
   const now = getAvailableHalls(), all = unique(allExams.map(e => e.hall)).sort((a,b)=>a.localeCompare(b,"ar",{numeric:true})).filter(h => !now.includes(h));
   const opts = l => l.map(h => `<option value="${escapeHtml(h)}" data-no-i18n>${escapeHtml(h)}</option>`).join("");
-  const html = `<option value="">اختر القاعة</option>` + (now.length ? `<optgroup label="لديها امتحان الآن">${opts(now)}</optgroup><optgroup label="بقية القاعات">${opts(all)}</optgroup>` : opts(all));
+  const html = `<option value="">كل القاعات</option>` + (now.length ? `<optgroup label="لديها امتحان الآن">${opts(now)}</optgroup><optgroup label="بقية القاعات">${opts(all)}</optgroup>` : opts(all));
   if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
   sel.value = getScreenHall();
 }
@@ -1395,7 +1432,12 @@ function renderNoExamState(){
     paintScreenHallBar(true);
     return;
   }
-  empty.innerHTML = hall ? `<h2>لا يوجد امتحان حاليًا في قاعة ${escapeHtml(hall)}</h2>${hallLine()}` : `<h2>لا يوجد امتحان حاليًا</h2>`;
+  const next = hall ? null : getNearestFutureExam(now);
+  if (hall) empty.innerHTML = `<h2>لا يوجد امتحان حاليًا في قاعة ${escapeHtml(hall)}</h2>${hallLine()}`;
+  else if (next) {                              // الصفحة الرئيسية غير المخصصة لقاعة: أقرب امتحان في الجدول كله
+    const f = formatShortDateTime(getExamStart(next));
+    empty.innerHTML = `<h2>لا يوجد امتحانات حاليًا</h2><p>أقرب امتحان سيكون بتاريخ ${escapeHtml(f.day)} ${escapeHtml(f.date)}</p><p>الساعة ${escapeHtml(f.time)}</p>`;
+  } else empty.innerHTML = `<h2>لا توجد امتحانات حاليًا</h2>`;
   paintScreenHallBar(true);
 }
 function getExamsForHall(hall){
@@ -1885,7 +1927,7 @@ function hallActionsHtml(hall, exams){
   const m = hallMessagesCache.find(x => x.hall === hall && x.periodText === pk && isSameDay(new Date(x.createdAtMs || 0), new Date()));
   const tm = ms => escapeHtml(formatShortDateTime(new Date(ms)).time);
   const st = !m ? "" : m.seenAtMs ? `<small class="ok">اطّلعت ${tm(m.seenAtMs)}</small>` : m.shownAtMs ? `<small>ظهر ${tm(m.shownAtMs)}</small>` : `<small>لم يظهر بعد</small>`;
-  return `<button type="button" class="note-act" data-hall-msg="${escapeHtml(hall)}">إشعار</button>${st}` +
+  return (getHallMsgSettings().enabled ? `<button type="button" class="note-act" data-hall-msg="${escapeHtml(hall)}">إشعار</button>${st}` : "") +
     (!rep ? "" : attendanceIsReopened(rep) ? "<small>بانتظار الغياب</small>" : `<button type="button" class="note-act" data-hall-reopen="${escapeHtml(hall)}">إعادة الغياب</button>`);
 }
 let hallMessageTarget = "";
@@ -1893,6 +1935,7 @@ function openHallMessageForm(hall){
   hallMessageTarget = hall;
   document.getElementById("hallMsgTitle").textContent = `إشعار إلى قاعة ${hall}`;
   document.getElementById("hallMsgText").value = "";
+  document.getElementById("hallMsgQuick").innerHTML = getHallMsgSettings().items.map(i => `<button type="button" class="note-act" data-text="${escapeHtml(i.text)}">${escapeHtml(i.label)}</button>`).join("");
   document.getElementById("hallMsgCount").textContent = "0 / 120";
   document.getElementById("hallMsgForm").classList.remove("hidden");
   document.getElementById("hallMsgText").focus();
@@ -1941,22 +1984,109 @@ function watchHallMessage(){
   const key = `${currentHall}|${hallLockLabel(currentPeriod)}`; if (hallMessageWatch.key === key) return;
   if (hallMessageWatch.stop) hallMessageWatch.stop();
   hallMessageWatch.key = key;
-  const hall = currentHall, period = hallLockLabel(currentPeriod), box = document.getElementById("hallMessageBar");
-  let shown = 0, timer = 0;
-  const ref = c.doc(safeDocId(hall)), stop = ref.onSnapshot(snap => {
+  const hall = currentHall, period = hallLockLabel(currentPeriod);
+  const stop = c.doc(safeDocId(hall)).onSnapshot(snap => {
     const m = snap.exists ? (snap.data() || {}) : null;
-    const left = !m || !m.durationSec ? Infinity : (m.shownAtMs || Date.now()) + m.durationSec * 1000 - Date.now();   // مدة الظهور تُحسب من أول ظهور على الشاشة
-    const on = !!m && !m.seenAtMs && left > 0 && m.hall === hall && m.periodText === period && isSameDay(new Date(m.createdAtMs || 0), new Date());
-    clearTimeout(timer);
-    if (on) {
-      if (shown !== m.createdAtMs) { shown = m.createdAtMs; playBeep(2); }
-      if (!m.shownAtMs) ref.set({ shownAtMs: Date.now() }, { merge: true }).catch(err => console.warn(err));
-      if (left !== Infinity) timer = setTimeout(() => box?.classList.add("hidden"), left);
-    }
-    box?.classList.toggle("hidden", !on);
-    if (on) { document.getElementById("hallMessageText").textContent = m.text || ""; placeHallMessage(); }
+    hallManualMessage = m && !m.seenAtMs && m.hall === hall && m.periodText === period && isSameDay(new Date(m.createdAtMs || 0), new Date()) ? { ...m } : null;
+    paintHallMessage();
   }, err => console.warn("Hall message watcher failed", err));
-  hallMessageWatch.stop = () => { clearTimeout(timer); stop(); };
+  hallMessageWatch.stop = () => { hallManualMessage = null; stop(); };
+}
+
+// ===== الرسائل الجاهزة: تُرسل يدويًا لقاعة، أو تظهر وحدها في كل القاعات بعد البدء بدقائق محددة (الإعدادات ← المؤقت والتنبيهات)
+const HALL_MSGS = [
+  { id: "phone", label: "ترك الهاتف", text: "الزملاء المراقبون الكرام، نقدّر تعاونكم في وضع الهاتف جانبًا حتى نهاية الاختبار. شكرًا لكم.", auto: true, minute: 5, sec: 60 },
+  { id: "attendance", label: "مراجعة الغياب", text: "يرجى مراجعة بيانات الغياب.", auto: false, minute: 35, sec: 60 },
+  { id: "coming", label: "عضو اللجنة في الطريق", text: "سيصل إليكم أحد أعضاء اللجنة الآن.", manual: true },
+  { id: "contact", label: "يرجى التواصل مع اللجنة", text: "يرجى التواصل مع لجنة دعم ومراقبة الامتحانات.", manual: true }
+];
+const HALL_MSG_TIMES = [[0, "حتى الضغط على «تم الاطلاع»"], [30, "30 ثانية"], [60, "دقيقة"], [120, "دقيقتان"], [300, "5 دقائق"], [600, "10 دقائق"]];
+const AUTO_MSG_KEY = "finalExamTimer.autoMessages";
+let hallManualMessage = null;   // آخر رسالة من اللجنة لم يُضغط «تم الاطلاع» عليها
+let hallMessageShownId = "";
+function getHallMsgSettings(){
+  let c = cloudSettingsCache && cloudSettingsCache.hallMsg;
+  if (!c) { try { c = JSON.parse(localStorage.getItem(STORE_KEYS.hallMsg) || "null"); } catch { c = null; } }
+  c = c || {};
+  const num = (v, d, max) => { const n = Number(v); return v !== undefined && v !== "" && Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), max) : d; };
+  return {
+    enabled: c.enabled !== false, sound: c.sound !== false, soundSec: num(c.soundSec, 1, 10) || 1, tone: BEEP_TONES[c.tone] ? c.tone : "chime",
+    items: HALL_MSGS.map(d => { const x = (c.items && c.items[d.id]) || {}; return { ...d, tone: BEEP_TONES[x.tone] ? x.tone : (BEEP_TONES[c.tone] ? c.tone : "chime"), text: String(x.text || "").trim().slice(0, 120) || d.text, auto: !d.manual && (typeof x.auto === "boolean" ? x.auto : !!d.auto), minute: num(x.minute, d.minute || 0, 600), sec: num(x.sec, d.sec || 0, 3600) }; })
+  };
+}
+function autoMessageState(){
+  const key = attendanceKeyForCurrentPeriod(); let s = null;
+  try { s = JSON.parse(localStorage.getItem(AUTO_MSG_KEY) || "null"); } catch {}
+  return s && s.key === key && s.items ? s : { key, items: {} };
+}
+function saveAutoMessageState(s){ try { localStorage.setItem(AUTO_MSG_KEY, JSON.stringify(s)); } catch {} }
+// ما الذي يُعرض الآن؟ رسالة اللجنة أولًا، ثم الرسائل التلقائية واحدة بعد الأخرى
+function hallMessageNow(cfg, now){
+  if (!cfg.enabled || !currentHall || !currentPeriod || isPreviewMode()) return null;
+  const m = hallManualMessage;
+  if (m && (!m.durationSec || !m.shownAtMs || now < m.shownAtMs + m.durationSec * 1000)) return { id: `m${m.createdAtMs}`, text: m.text || "" };
+  const start = currentPeriod.start.getTime(), end = currentPeriod.end.getTime();
+  if (now < start || now > end - 5 * 60000) return null;
+  const st = autoMessageState().items;
+  const x = cfg.items.filter(i => i.auto && now >= start + i.minute * 60000).sort((a, b) => a.minute - b.minute)
+    .find(i => { const s = st[i.id] || {}; return !s.done && (!s.shown || !i.sec || now < s.shown + i.sec * 1000); });
+  if (!x) return null;
+  const d = HALL_MSGS.find(h => h.id === x.id);
+  return { id: x.id, auto: true, tone: x.tone, text: x.text === d.text && window.UTASI18N ? UTASI18N.t(x.text) : x.text };
+}
+function paintHallMessage(){
+  const box = document.getElementById("hallMessageBar"); if (!box) return;
+  const cfg = getHallMsgSettings(), now = Date.now(), m = hallMessageNow(cfg, now), before = hallMessageShownId;
+  box.classList.toggle("hidden", !m);
+  hallMessageShownId = m ? m.id : "";
+  if (!m) return;
+  const t = document.getElementById("hallMessageText");
+  if (m.id === before && t.textContent === m.text) return;
+  t.textContent = m.text; placeHallMessage();
+  if (m.id === before) return;
+  const st = autoMessageState();
+  if (m.auto) { if (!(st.items[m.id] || {}).shown) { st.items[m.id] = { shown: now }; saveAutoMessageState(st); } }
+  else {
+    if (st.items[before] && !st.items[before].done) { delete st.items[before]; saveAutoMessageState(st); }   // قاطعتها رسالة اللجنة: تُعرض بعدها من جديد
+    if (!hallManualMessage.shownAtMs) {
+      hallManualMessage.shownAtMs = now;
+      hallMessagesCollection()?.doc(safeDocId(currentHall)).set({ shownAtMs: now }, { merge: true }).catch(err => console.warn(err));
+    }
+  }
+  if (cfg.sound) playBeep(cfg.soundSec, m.tone || cfg.tone);
+}
+function dismissHallMessage(){
+  const id = hallMessageShownId; if (!id) return;
+  if (hallManualMessage && id === `m${hallManualMessage.createdAtMs}`) {
+    hallManualMessage = null;
+    if (currentHall) hallMessagesCollection()?.doc(safeDocId(currentHall)).set({ seenAtMs: Date.now() }, { merge: true }).catch(err => console.warn(err));
+  } else { const st = autoMessageState(); st.items[id] = { ...(st.items[id] || {}), done: true }; saveAutoMessageState(st); }
+  paintHallMessage();
+}
+// الإعدادات
+function fillHallMsgSettings(){
+  const box = document.getElementById("hallMsgRows"); if (!box) return;
+  const cfg = getHallMsgSettings();
+  document.getElementById("hallMsgEnabled").checked = cfg.enabled;
+  document.getElementById("hallMsgSound").checked = cfg.sound;
+  document.getElementById("hallMsgSoundSec").value = cfg.soundSec;
+  document.querySelector('[data-tone="message"]').innerHTML = toneOptions(cfg.tone);
+  box.innerHTML = cfg.items.map(i => `<div class="hall-msg-row" data-msg="${i.id}"><strong>${escapeHtml(i.label)}</strong><input type="text" maxlength="120" data-f="text" aria-label="نص الإشعار" value="${escapeHtml(i.text)}" />` + (i.manual ? "" :
+    `<div class="hall-msg-auto"><label class="switch-line"><input type="checkbox" data-f="auto"${i.auto ? " checked" : ""} /> تظهر تلقائيًا</label><label>بعد البدء (دقيقة)<input type="number" min="0" max="600" step="1" data-f="minute" value="${i.minute}" /></label><label>مدة الظهور<select data-f="sec">${HALL_MSG_TIMES.map(([v, t]) => `<option value="${v}"${v === i.sec ? " selected" : ""}>${t}</option>`).join("")}</select></label><label>النغمة<select data-f="tone" data-tone="msg-${i.id}">${toneOptions(i.tone)}</select></label><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>`) + `</div>`).join("");
+}
+function saveHallMsgSettings(){
+  const items = {};
+  document.querySelectorAll("#hallMsgRows [data-msg]").forEach(r => {
+    const f = k => r.querySelector(`[data-f="${k}"]`), x = { text: f("text").value.trim().slice(0, 120) };
+    if (f("auto")) { x.auto = f("auto").checked; x.minute = Math.max(0, Math.min(600, Math.round(Number(f("minute").value) || 0))); x.sec = Number(f("sec").value) || 0; x.tone = f("tone").value; }
+    items[r.dataset.msg] = x;
+  });
+  const hallMsg = { enabled: document.getElementById("hallMsgEnabled").checked, sound: document.getElementById("hallMsgSound").checked, soundSec: Math.max(1, Math.min(10, Math.round(Number(document.getElementById("hallMsgSoundSec").value) || 1))), tone: document.querySelector('[data-tone="message"]').value, items };
+  localStorage.setItem(STORE_KEYS.hallMsg, JSON.stringify(hallMsg));
+  saveCloudSettings({ hallMsg });
+  logAdminOperation("حفظ رسائل القاعات", hallMsg.enabled ? "مفعلة" : "موقوفة");
+  fillHallMsgSettings();
+  alert("تم حفظ رسائل القاعات.");
 }
 // مكان الرسالة: فوق عنوان الصفحة بين الشعار والتاريخ. طبقة مستقلة لا تحرّك المؤقت ولا غيره، فيعود العنوان كما كان بعد اختفائها
 function placeHallMessage(){
@@ -1971,10 +2101,7 @@ function placeHallMessage(){
 function initHallMessageModal(){
   ["resize", "scroll"].forEach(ev => window.addEventListener(ev, placeHallMessage, { passive: true }));
   document.addEventListener("fullscreenchange", () => setTimeout(placeHallMessage, 200));
-  document.getElementById("hallMessageOk")?.addEventListener("click", () => {
-    document.getElementById("hallMessageBar").classList.add("hidden");
-    if (currentHall) hallMessagesCollection()?.doc(safeDocId(currentHall)).set({ seenAtMs: Date.now() }, { merge: true }).catch(err => console.warn(err));
-  });
+  document.getElementById("hallMessageOk")?.addEventListener("click", dismissHallMessage);
 }
 function attachHallMessagesListener(){
   const c = hallMessagesCollection(); if (!c || hallMessagesUnsubscribe || !adminSessionActive()) return;
@@ -2214,7 +2341,7 @@ function attachSupportRequestsListener(){
     if (box) box.innerHTML = rows.length ? rows.map(r => supportRequestHtml(r.id, r)).join("") : '<div class="empty-mini-stat">لا توجد إشعارات حاليًا</div>';
     const currentIds = new Set(rows.map(r => r.id));
     rows.forEach(r => {
-      if (!supportKnownRequestIds.has(r.id) && !r.acknowledged && !r.cancelled && location.hash === "#support") { playBeep(2); if (box) box.scrollTop = 0; }   // الجديد أعلى القائمة: يظهر حتى لو كانت ممرَّرة لأسفل
+      if (!supportKnownRequestIds.has(r.id) && !r.acknowledged && !r.cancelled && location.hash === "#support") { playBeep(2, getBeepTone("support")); if (box) box.scrollTop = 0; }   // الجديد أعلى القائمة: يظهر حتى لو كانت ممرَّرة لأسفل
     });
     supportKnownRequestIds = currentIds;
   }, handleSupportListenError);
@@ -2245,6 +2372,7 @@ function attendanceIsReopened(d){ return !!d && Number(d.reopenedAtMs || 0) > Nu
 function stopHallWatchers(){
   [hallAttendanceWatch, hallMessageWatch].forEach(w => { if (w.stop) { try { w.stop(); } catch {} } w.stop = null; w.key = ""; });
   attendanceReopened = null;
+  hallMessageShownId = "";
   document.getElementById("hallMessageBar")?.classList.add("hidden");
 }
 function watchHallAttendance(){
@@ -3115,6 +3243,7 @@ function updateTimer(){
   if (!currentPeriod) return;
   const now = new Date();
   const timerEl = document.getElementById("timer");
+  paintHallMessage();
   updateSupportCallButtonVisibility();
   updateEarlyEndButtonVisibility();
 
@@ -3322,6 +3451,8 @@ function initTermSettings(){
   if (beepHalfEnabledInput) beepHalfEnabledInput.checked = isBeepEnabled("half");
   if (beepFifteenEnabledInput) beepFifteenEnabledInput.checked = isBeepEnabled("fifteen");
   if (beepEndEnabledInput) beepEndEnabledInput.checked = isBeepEnabled("end");
+  fillBeepTones();
+  fillHallMsgSettings();
   [supportNewCodeInput, supportConfirmCodeInput].forEach(el => { if (el) el.value = ""; });
   applyTimerPositionSetting();
 
@@ -3422,6 +3553,8 @@ function initTermSettings(){
     alert("تم حفظ موضع المؤقت.");
   });
 
+  initBeepTones();
+  document.getElementById("saveHallMsgBtn")?.addEventListener("click", () => { if (requireCloudForSharedSave()) saveHallMsgSettings(); });
   saveAlertsBtn?.addEventListener("click", () => {
     const beepStartDuration = beepStartDurationInput ? beepStartDurationInput.value.trim() : "3";
     const beepHalfDuration = beepHalfDurationInput ? beepHalfDurationInput.value.trim() : "3";
@@ -3441,7 +3574,9 @@ function initTermSettings(){
     localStorage.setItem(STORE_KEYS.beepHalfEnabled, String(beepHalfEnabled));
     localStorage.setItem(STORE_KEYS.beepFifteenEnabled, String(beepFifteenEnabled));
     localStorage.setItem(STORE_KEYS.beepEndEnabled, String(beepEndEnabled));
-    saveCloudSettings({ beepStartDuration, beepHalfDuration, beepFifteenDuration, beepEndDuration, beepStartEnabled, beepHalfEnabled, beepFifteenEnabled, beepEndEnabled });
+    const beepTones = Object.fromEntries(BEEP_KINDS.map(k => [k, document.querySelector(`[data-tone="${k}"]`)?.value || "beep"]));
+    localStorage.setItem(STORE_KEYS.beepTones, JSON.stringify(beepTones));
+    saveCloudSettings({ beepTones, beepStartDuration, beepHalfDuration, beepFifteenDuration, beepEndDuration, beepStartEnabled, beepHalfEnabled, beepFifteenEnabled, beepEndEnabled });
     logAdminOperation("حفظ إعدادات التنبيهات الصوتية");
     alert("تم حفظ إعدادات التنبيهات الصوتية.");
   });

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=109" />
-  <link rel="stylesheet" href="stats.css?v=109" />
-  <script src="i18n-en.js?v=109"></script>
-  <script src="i18n.js?v=109"></script>
-  <link rel="stylesheet" href="admin.css?v=109" />
-  <link rel="stylesheet" href="lang-en.css?v=109" />
+  <link rel="stylesheet" href="style.css?v=111" />
+  <link rel="stylesheet" href="stats.css?v=111" />
+  <script src="i18n-en.js?v=111"></script>
+  <script src="i18n.js?v=111"></script>
+  <link rel="stylesheet" href="admin.css?v=111" />
+  <link rel="stylesheet" href="lang-en.css?v=111" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -256,12 +256,23 @@
             <section class="admin-card settings-card compact-card">
               <h2>إعدادات التنبيهات الصوتية</h2>
               <div class="alert-settings-table">
-                <div class="alert-setting-row"><span>تنبيه بداية الاختبار</span><label class="switch-line"><input id="beepStartEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepStartDurationInput" type="number" min="1" step="1" placeholder="3" /></div>
-                <div class="alert-setting-row"><span>تنبيه منتصف وقت الاختبار</span><label class="switch-line"><input id="beepHalfEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepHalfDurationInput" type="number" min="1" step="1" placeholder="3" /></div>
-                <div class="alert-setting-row"><span>تنبيه قبل النهاية بـ 15 دقيقة</span><label class="switch-line"><input id="beepFifteenEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepFifteenDurationInput" type="number" min="1" step="1" placeholder="1" /></div>
-                <div class="alert-setting-row"><span>تنبيه نهاية الاختبار</span><label class="switch-line"><input id="beepEndEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepEndDurationInput" type="number" min="1" step="1" placeholder="10" /></div>
+                <div class="alert-setting-row"><span>تنبيه بداية الاختبار</span><label class="switch-line"><input id="beepStartEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepStartDurationInput" type="number" min="1" step="1" placeholder="3" /><select data-tone="start" aria-label="النغمة"></select><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>
+                <div class="alert-setting-row"><span>تنبيه منتصف وقت الاختبار</span><label class="switch-line"><input id="beepHalfEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepHalfDurationInput" type="number" min="1" step="1" placeholder="3" /><select data-tone="half" aria-label="النغمة"></select><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>
+                <div class="alert-setting-row"><span>تنبيه قبل النهاية بـ 15 دقيقة</span><label class="switch-line"><input id="beepFifteenEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepFifteenDurationInput" type="number" min="1" step="1" placeholder="1" /><select data-tone="fifteen" aria-label="النغمة"></select><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>
+                <div class="alert-setting-row"><span>تنبيه نهاية الاختبار</span><label class="switch-line"><input id="beepEndEnabledInput" type="checkbox" checked /> مفعل</label><input id="beepEndDurationInput" type="number" min="1" step="1" placeholder="10" /><select data-tone="end" aria-label="النغمة"></select><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>
+                <div class="alert-setting-row"><span>إشعار جديد في صفحة اللجنة</span><span></span><span></span><select data-tone="support" aria-label="النغمة"></select><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>
               </div>
               <button id="saveAlertsBtn" class="primary-btn" type="button">حفظ إعدادات التنبيهات</button>
+            </section>
+
+            <section class="admin-card settings-card compact-card">
+              <h2>رسائل القاعات</h2>
+              <div class="alert-settings-table">
+                <div class="alert-setting-row no-tone"><span>ظهور الرسائل في القاعات</span><label class="switch-line"><input id="hallMsgEnabled" type="checkbox" checked /> مفعل</label><span></span></div>
+                <div class="alert-setting-row"><span>صوت رسائل اللجنة (ثانية)</span><label class="switch-line"><input id="hallMsgSound" type="checkbox" checked /> مفعل</label><input id="hallMsgSoundSec" type="number" min="1" max="10" step="1" value="1" /><select data-tone="message" aria-label="النغمة"></select><button type="button" class="secondary-btn" data-tone-play>استماع</button></div>
+              </div>
+              <div id="hallMsgRows" class="hall-msg-rows"></div>
+              <button id="saveHallMsgBtn" class="primary-btn" type="button">حفظ رسائل القاعات</button>
             </section>
           </section>
 
@@ -534,11 +545,7 @@
   <div id="hallMsgForm" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="hallMsgTitle">
     <div class="modal-card hall-msg-card">
       <h2 id="hallMsgTitle">إشعار إلى القاعة</h2>
-      <div id="hallMsgQuick" class="hall-msg-quick">
-        <button type="button" class="note-act" data-text="سيصل إليكم أحد أعضاء اللجنة الآن.">عضو اللجنة في الطريق</button>
-        <button type="button" class="note-act" data-text="يرجى التواصل مع لجنة دعم ومراقبة الامتحانات.">يرجى التواصل مع اللجنة</button>
-        <button type="button" class="note-act" data-text="يرجى مراجعة بيانات الغياب.">مراجعة الغياب</button>
-      </div>
+      <div id="hallMsgQuick" class="hall-msg-quick"></div>
       <textarea id="hallMsgText" rows="2" maxlength="120" aria-label="نص الإشعار" placeholder="نص الإشعار"></textarea>
       <div id="hallMsgCount" class="hall-msg-count" dir="ltr">0 / 120</div>
       <label class="hall-msg-time">مدة الظهور<select id="hallMsgDuration"><option value="0">حتى الضغط على «تم الاطلاع»</option><option value="30">30 ثانية</option><option value="60">دقيقة</option><option value="120">دقيقتان</option><option value="300">5 دقائق</option><option value="600">10 دقائق</option></select></label>
@@ -618,17 +625,17 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=109"></script>
+  <script src="firebase-config.js?v=111"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="note-crypto.js?v=109"></script>
-  <script src="stats-engine.js?v=109"></script>
-  <script src="report-model.js?v=109"></script>
-  <script src="report-html.js?v=109"></script>
-  <script src="report-paginate.js?v=109"></script>
-  <script src="pdf-writer.js?v=109"></script>
-  <script src="report-xlsx.js?v=109"></script>
-  <script src="stats-ui.js?v=109"></script>
-  <script src="course-depts.js?v=109"></script>
-  <script src="app.js?v=109"></script>
+  <script src="note-crypto.js?v=111"></script>
+  <script src="stats-engine.js?v=111"></script>
+  <script src="report-model.js?v=111"></script>
+  <script src="report-html.js?v=111"></script>
+  <script src="report-paginate.js?v=111"></script>
+  <script src="pdf-writer.js?v=111"></script>
+  <script src="report-xlsx.js?v=111"></script>
+  <script src="stats-ui.js?v=111"></script>
+  <script src="course-depts.js?v=111"></script>
+  <script src="app.js?v=111"></script>
 </body>
 </html>

@@ -270,3 +270,7 @@
 #adminPage .support-login-card .google-login-btn { height: 46px !important; min-height: 46px !important; width: 100%; margin: 0 !important; border-radius: var(--a-radius) !important; font-size: 15px !important; font-weight: 700 !important; }
 @media (max-width: 720px) { #adminPage .login-options-grid { margin-top: 10px; } }
 #adminPage .support-login-card input:focus { outline: none; border-color: var(--a-navy); box-shadow: 0 0 0 3px rgba(11, 46, 107, .14); }
+
+/* v111: نغمات التنبيه */
+@media(min-width:1001px){#adminPage .alert-setting-row:not(.no-tone){grid-template-columns:minmax(0,1fr) 100px 84px 150px auto}#adminPage .alert-setting-row.no-tone{grid-template-columns:minmax(0,1fr) auto}}
+#adminPage .alert-setting-row [data-tone-play]{min-height:0;padding:8px 14px}
