@@ -160,7 +160,7 @@
     // بلاغات الغياب القديمة (supportRequests) كاحتياط فقط إذا لم يوجد تقرير
     const requestAbsenceByKey = new Map();
     requests.forEach(r => {
-      if (r.kind === 'absence' && r.examKey && !detailByKey.has(r.examKey)) {
+      if (r.kind === 'absence' && !r.cancelled && r.examKey && !detailByKey.has(r.examKey)) {
         requestAbsenceByKey.set(r.examKey, (requestAbsenceByKey.get(r.examKey) || 0) + Math.max(0, num(r.absenceCount)));
       }
     });
@@ -216,7 +216,7 @@
     // --- الاستدعاءات وإنهاء الاختبار
     const calls = [], early = [];
     requests.forEach(r => {
-      if (!r || r.kind === 'absence') return;
+      if (!r || r.kind === 'absence' || r.cancelled) return;   // الملغى من اللجنة لا يُحسب
       const created = num(r.createdAtMs);
       const ack = r.acknowledged ? num(r.acknowledgedAtMs) : 0;
       const item = {
@@ -521,7 +521,7 @@
     latest.forEach(v => { total += v; });
     if (total > 0) return total;
     let fb = 0;
-    (requests || []).forEach(r => { if (r && r.kind === 'absence' && keys.has(r.examKey)) fb += Math.max(0, num(r.absenceCount)); });
+    (requests || []).forEach(r => { if (r && r.kind === 'absence' && !r.cancelled && keys.has(r.examKey)) fb += Math.max(0, num(r.absenceCount)); });
     return fb;
   };
 

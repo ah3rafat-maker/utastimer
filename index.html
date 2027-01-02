@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=107" />
-  <link rel="stylesheet" href="stats.css?v=107" />
-  <script src="i18n-en.js?v=107"></script>
-  <script src="i18n.js?v=107"></script>
-  <link rel="stylesheet" href="admin.css?v=107" />
-  <link rel="stylesheet" href="lang-en.css?v=107" />
+  <link rel="stylesheet" href="style.css?v=109" />
+  <link rel="stylesheet" href="stats.css?v=109" />
+  <script src="i18n-en.js?v=109"></script>
+  <script src="i18n.js?v=109"></script>
+  <link rel="stylesheet" href="admin.css?v=109" />
+  <link rel="stylesheet" href="lang-en.css?v=109" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -62,6 +62,8 @@
     </section>
 
     <section id="emptyState" class="empty-state hidden"><h2>لا توجد امتحانات نهائية في الوقت الحالي</h2></section>
+    <div id="screenHallBar" class="screen-hall-bar hidden"><label for="screenHallSelect">القاعة</label><select id="screenHallSelect"></select></div>
+    <div id="idleScreen" class="idle-screen hidden" role="button" tabindex="0"><span>وضع توفير الطاقة — المس الشاشة</span></div>
     <footer class="copyright">Dr. Ahmed Arafat © 2026</footer>
   </main>
 
@@ -280,6 +282,11 @@
               <p class="soft-note">يمكن تحرير القاعة إذا بقيت مفتوحة على جهاز آخر بسبب إغلاق المتصفح أو انقطاع الاتصال.</p>
               <div id="hallLocksList" class="hall-locks-list"></div>
               <div class="actions-row"><button id="releaseAllHallLocksBtn" class="danger-btn" type="button">تحرير جميع القاعات</button></div>
+            </section>
+            <section class="admin-card settings-card compact-card">
+              <h2>إشعارات القاعات</h2>
+              <div class="settings-form-grid two-cols"><label>اليوم<select id="adminCallsDate"></select></label></div>
+              <div id="adminCallsList" class="admin-calls-list"></div>
             </section>
           </section>
 
@@ -510,6 +517,40 @@
     </div>
   </div>
 
+  <div id="callEditModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="callEditTitle">
+    <div class="modal-card">
+      <h2 id="callEditTitle">تعديل الإشعار</h2>
+      <p id="callEditInfo" class="soft-note"></p>
+      <div class="settings-form-grid">
+        <label>نوع الإشعار<select id="callEditType"></select></label>
+        <label id="callEditCourseWrap" class="hidden">المقرر<select id="callEditCourse"></select></label>
+        <label id="callEditReasonWrap" class="hidden">السبب<select id="callEditReason"></select></label>
+        <label id="callEditGenderWrap" class="hidden">الفئة<select id="callEditGender"></select></label>
+      </div>
+      <div class="modal-actions"><button id="callEditSave" class="primary-btn" type="button">حفظ</button><button id="callEditClose" class="secondary-btn" type="button">إغلاق</button></div>
+    </div>
+  </div>
+
+  <div id="hallMsgForm" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="hallMsgTitle">
+    <div class="modal-card hall-msg-card">
+      <h2 id="hallMsgTitle">إشعار إلى القاعة</h2>
+      <div id="hallMsgQuick" class="hall-msg-quick">
+        <button type="button" class="note-act" data-text="سيصل إليكم أحد أعضاء اللجنة الآن.">عضو اللجنة في الطريق</button>
+        <button type="button" class="note-act" data-text="يرجى التواصل مع لجنة دعم ومراقبة الامتحانات.">يرجى التواصل مع اللجنة</button>
+        <button type="button" class="note-act" data-text="يرجى مراجعة بيانات الغياب.">مراجعة الغياب</button>
+      </div>
+      <textarea id="hallMsgText" rows="2" maxlength="120" aria-label="نص الإشعار" placeholder="نص الإشعار"></textarea>
+      <div id="hallMsgCount" class="hall-msg-count" dir="ltr">0 / 120</div>
+      <label class="hall-msg-time">مدة الظهور<select id="hallMsgDuration"><option value="0">حتى الضغط على «تم الاطلاع»</option><option value="30">30 ثانية</option><option value="60">دقيقة</option><option value="120">دقيقتان</option><option value="300">5 دقائق</option><option value="600">10 دقائق</option></select></label>
+      <div class="modal-actions"><button id="hallMsgSend" class="primary-btn" type="button">إرسال</button><button id="hallMsgClose" class="secondary-btn" type="button">إغلاق</button></div>
+    </div>
+  </div>
+
+  <div id="hallMessageBar" class="hall-message-bar hidden" role="alert">
+    <div class="hall-message-body"><strong>رسالة من لجنة دعم ومراقبة الامتحانات</strong><p id="hallMessageText" data-no-i18n></p></div>
+    <button id="hallMessageOk" type="button">تم الاطلاع</button>
+  </div>
+
   <div id="staffEditModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="staffEditTitle">
     <div class="modal-card">
       <h2 id="staffEditTitle">تعديل حساب</h2>
@@ -577,17 +618,17 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=107"></script>
+  <script src="firebase-config.js?v=109"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="note-crypto.js?v=107"></script>
-  <script src="stats-engine.js?v=107"></script>
-  <script src="report-model.js?v=107"></script>
-  <script src="report-html.js?v=107"></script>
-  <script src="report-paginate.js?v=107"></script>
-  <script src="pdf-writer.js?v=107"></script>
-  <script src="report-xlsx.js?v=107"></script>
-  <script src="stats-ui.js?v=107"></script>
-  <script src="course-depts.js?v=107"></script>
-  <script src="app.js?v=107"></script>
+  <script src="note-crypto.js?v=109"></script>
+  <script src="stats-engine.js?v=109"></script>
+  <script src="report-model.js?v=109"></script>
+  <script src="report-html.js?v=109"></script>
+  <script src="report-paginate.js?v=109"></script>
+  <script src="pdf-writer.js?v=109"></script>
+  <script src="report-xlsx.js?v=109"></script>
+  <script src="stats-ui.js?v=109"></script>
+  <script src="course-depts.js?v=109"></script>
+  <script src="app.js?v=109"></script>
 </body>
 </html>

@@ -2113,6 +2113,286 @@ window.UTASI18N_EN = [
 "Could not create the file: report images did not load, please try again"
 ],
 [
+"لا يوجد امتحان حاليًا في قاعة {}",
+"No exam at the moment in hall {}"
+],
+[
+"لا يوجد امتحان حاليًا",
+"No exam at the moment"
+],
+[
+"أقرب امتحان في هذه القاعة يوم {} {}",
+"Next exam in this hall: {} {}"
+],
+[
+"لا توجد امتحانات قادمة في هذه القاعة",
+"No upcoming exams in this hall"
+],
+[
+"لديها امتحان الآن",
+"Exam now"
+],
+[
+"بقية القاعات",
+"Other halls"
+],
+[
+"اضغط هنا لملء الشاشة",
+"Tap here for full screen"
+],
+[
+"وضع توفير الطاقة — المس الشاشة",
+"Power saving — touch the screen"
+],
+[
+"ألغت اللجنة إنهاء الاختبار",
+"The committee cancelled the early finish"
+],
+[
+"تراجع",
+"Undo"
+],
+[
+"ملغى",
+"Cancelled"
+],
+[
+"عُدّل من: {}",
+"changed from: {}"
+],
+[
+"هل تريد إلغاء هذا الإشعار؟ لن يُحسب في الإحصائيات والتقارير.",
+"Cancel this notification? It will not be counted in statistics or reports."
+],
+[
+"إلغاء الإشعار",
+"Cancel notification"
+],
+[
+"أُلغي الإشعار",
+"Notification cancelled"
+],
+[
+"استُعيد الإشعار",
+"Notification restored"
+],
+[
+"إلغاء إشعار",
+"Cancel notification"
+],
+[
+"استعادة إشعار",
+"Restore notification"
+],
+[
+"تعديل إشعار",
+"Edit notification"
+],
+[
+"إشعار إلى قاعة",
+"Message to hall"
+],
+[
+"إعادة فتح الغياب",
+"Reopen absence entry"
+],
+[
+"تعذر حفظ التغيير.",
+"Could not save the change."
+],
+[
+"لا يوجد مقرر لهذه القاعة في هذه الفترة.",
+"No course for this hall in this period."
+],
+[
+"حُفظ التعديل",
+"Change saved"
+],
+[
+"لا توجد إشعارات في هذا اليوم.",
+"No notifications on this day."
+],
+[
+"تعذر تحميل الإشعارات.",
+"Could not load notifications."
+],
+[
+"اشتباه غش",
+"Suspected cheating"
+],
+[
+"إشعار",
+"Message"
+],
+[
+"إعادة الغياب",
+"Redo absence"
+],
+[
+"بانتظار الغياب",
+"Awaiting absence"
+],
+[
+"اطّلعت {}",
+"Seen {}"
+],
+[
+"لم تطّلع بعد",
+"Not seen yet"
+],
+[
+"إشعار إلى قاعة {}",
+"Message to hall {}"
+],
+[
+"إشعار إلى القاعة",
+"Message to hall"
+],
+[
+"اكتب نص الإشعار.",
+"Enter the message text."
+],
+[
+"لم تطّلع القاعة على الإشعار السابق. هل تريد استبداله؟",
+"The hall has not seen the previous message. Replace it?"
+],
+[
+"شاشة القاعة غير مفتوحة الآن، وسيظهر الإشعار عند فتحها. هل تريد إرساله؟",
+"The hall screen is not open now; the message will appear when it opens. Send it?"
+],
+[
+"أُرسل الإشعار إلى قاعة {}",
+"Message sent to hall {}"
+],
+[
+"تعذر إرسال الإشعار.",
+"Could not send the message."
+],
+[
+"هل تريد إتاحة إدخال الغياب مرة أخرى لقاعة {}؟",
+"Allow absence entry again for hall {}?"
+],
+[
+"إعادة إدخال الغياب",
+"Redo absence entry"
+],
+[
+"أُتيح إدخال الغياب لقاعة {}",
+"Absence entry reopened for hall {}"
+],
+[
+"تعذر إعادة فتح الغياب.",
+"Could not reopen absence entry."
+],
+[
+"إشعارات القاعات",
+"Hall notifications"
+],
+[
+"تعديل الإشعار",
+"Edit notification"
+],
+[
+"نوع الإشعار",
+"Notification type"
+],
+[
+"السبب",
+"Reason"
+],
+[
+"الفئة",
+"Category"
+],
+[
+"عضو اللجنة في الطريق",
+"Member on the way"
+],
+[
+"يرجى التواصل مع اللجنة",
+"Please contact the committee"
+],
+[
+"مراجعة الغياب",
+"Review absence"
+],
+[
+"نص الإشعار",
+"Message text"
+],
+[
+"إرسال",
+"Send"
+],
+[
+"إشعار من لجنة دعم ومراقبة الامتحانات",
+"Message from the Exam Support and Proctoring Committee"
+],
+[
+"محذوف",
+"Deleted"
+],
+[
+"هل تريد حذف هذا الإشعار؟ لن يُحسب في الإحصائيات والتقارير.",
+"Delete this notification? It will not be counted in statistics or reports."
+],
+[
+"حذف الإشعار",
+"Delete notification"
+],
+[
+"حذف إشعار",
+"Delete notification"
+],
+[
+"حُذف الإشعار",
+"Notification deleted"
+],
+[
+"ظهر {}",
+"Shown {}"
+],
+[
+"لم يظهر بعد",
+"Not shown yet"
+],
+[
+"لم يظهر الإشعار السابق في القاعة بعد. هل تريد استبداله؟",
+"The previous message has not appeared in the hall yet. Replace it?"
+],
+[
+"مدة الظهور",
+"Display time"
+],
+[
+"حتى الضغط على «تم الاطلاع»",
+"Until acknowledged"
+],
+[
+"30 ثانية",
+"30 seconds"
+],
+[
+"دقيقة",
+"1 minute"
+],
+[
+"دقيقتان",
+"2 minutes"
+],
+[
+"5 دقائق",
+"5 minutes"
+],
+[
+"10 دقائق",
+"10 minutes"
+],
+[
+"رسالة من لجنة دعم ومراقبة الامتحانات",
+"Message from the Exam Support and Proctoring Committee"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

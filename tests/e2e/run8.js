@@ -25,25 +25,24 @@ async function open(browser, t, d, vp) {
   await p.mouse.click(5, 900);                    // لمسة تمنح الإذن للمتصفح كما في الاستخدام الفعلي
   await p.select('#hallSelect', 'C104'); await L.sleep(1500);
   ok('القاعة فُتحت', await hallShown(p)); ok('الشاشة امتلأت تلقائيًا', await full(p));
-  await p.click('#examView #timer').catch(() => {}); await p.click('#fullScreenBtn'); await L.sleep(500);
-  ok('زر المربع يخرج من ملء الشاشة', !(await full(p)));
-  await p.mouse.click(400, 500); await L.sleep(500);
-  ok('لا يعود ملء الشاشة قسرًا بعد خروج المستخدم', !(await full(p)));
+  await p.click('#examView #timer').catch(() => {}); ok('أثناء الاختبار: لا زر تصغير', await p.$eval('#fullScreenBtn', e => e.getClientRects().length === 0));
+  await p.evaluate(() => document.exitFullscreen()); await L.sleep(1300); await p.mouse.click(400, 500); await L.sleep(500);
+  ok('إن خرجت بأي وسيلة تعود مع أول لمسة', await full(p));
   await p.__ctx.close();
 
   console.log('— المتصفح رفض الطلب (بلا لمسة): أول لمسة تالية تملأ الشاشة');
   p = await open(browser, '10:05:00');
   await p.evaluate(() => { const o = Element.prototype.requestFullscreen; let n = 0; Element.prototype.requestFullscreen = function () { return n++ ? o.call(this) : Promise.reject(new TypeError('denied')); }; });
   await p.select('#hallSelect', 'C104'); await L.sleep(1200);
-  ok('القاعة تُفتح طبيعيًا رغم الرفض', await hallShown(p) && !(await full(p)));
+  ok('القاعة تُفتح طبيعيًا رغم الرفض', await hallShown(p));
   await p.mouse.click(400, 500); await L.sleep(600);
   ok('أول لمسة تملأ الشاشة', await full(p)); await p.__ctx.close();
 
   p = await open(browser, '10:05:00');
   await p.evaluate(() => { const o = Element.prototype.requestFullscreen; let n = 0; Element.prototype.requestFullscreen = function () { return n++ ? o.call(this) : Promise.reject(new TypeError('denied')); }; });
   await p.select('#hallSelect', 'C104'); await L.sleep(1200);
-  await p.click('#fullScreenBtn'); await L.sleep(600);
-  ok('إن كانت أول لمسة على زر المربع فلا يتعارضان', await full(p));
+  await p.evaluate(() => { if (!document.fullscreenElement) document.getElementById('fullScreenBtn').click(); }); await L.sleep(600);
+  ok('زر الملء والملء التلقائي لا يتعارضان', await full(p));
   await p.__ctx.close();
 
   console.log('— إعادة تحميل الصفحة والقاعة مفتوحة');

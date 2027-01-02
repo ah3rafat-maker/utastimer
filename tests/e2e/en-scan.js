@@ -60,7 +60,8 @@ async function scan(pg, tag) {
     await pg.__ctx.close();
   }
   await browser.close(); server.close();
-  const keys = Object.keys(left);
+  const FIXTURE = /^(أوراق إجابة إضافية|Call مراقب|مشكلة فنية|Inquiry عن الجدول)$/;   // أنواع وهمية في بيانات الاختبار لا توجد في التطبيق
+  const keys = Object.keys(left).filter(k => !FIXTURE.test(k));
   console.log('remaining Arabic strings:', keys.length);
   keys.forEach(k => console.log(' •', k, '   <', [...left[k]].slice(0, 3).join(','), '>'));
 })();

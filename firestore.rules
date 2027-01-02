@@ -313,7 +313,7 @@ service cloud.firestore {
       allow get: if true;                 // الشاشة تتابع حالة طلباتها بمعرّفها
       allow list: if canReadOps();        // القائمة الكاملة للمطّلعين على الإحصائيات ولجنة الدعم فقط
       allow create: if validSupportRequest();
-      allow update: if (isStaff() && staffAckUpdate()) || displayAckUpdate();
+      allow update: if displayAckUpdate() || displayResend() || (isStaff() && staffAckUpdate()) || (isManager() && staffCallEdit());
       allow delete: if isManager();
     }
 
@@ -354,6 +354,34 @@ service cloud.firestore {
         && request.resource.data.status in ['pending', 'acknowledged', 'archived'];
     }
 
+    // من له صلاحية الإدارة وحده: تصحيح نوع الاستدعاء (دون بلاغات الغياب وإنهاء الاختبار)، أو حذفه من الحساب والتراجع عن ذلك. النوع الأصلي يبقى محفوظًا.
+    function staffCallEdit() {
+      let d = request.resource.data;
+      let keys = d.diff(resource.data).affectedKeys();
+      return nearNow(d.editedAtMs, 900000, 900000)
+        && d.changedBy == myEmail()
+        && (keys.hasOnly(['cancelled', 'editedAtMs', 'changedBy'])
+              ? d.get('cancelled', false) is bool
+              : (keys.hasOnly(['type', 'gender', 'courseName', 'courseCode', 'teacherReason', 'originalType', 'editedAtMs', 'changedBy'])
+                  && resource.data.get('kind', '') == ''
+                  && d.type in ['حالة غش', 'اشتباه غش', 'استدعاء مدرس المقرر', 'دورة مياه', 'حالة مرضية', 'استفسار', resource.data.type]
+                  && d.originalType == resource.data.get('originalType', resource.data.type)
+                  && okStr(d.get('gender', ''), 10)
+                  && okStr(d.get('courseName', ''), 200)
+                  && okStr(d.get('courseCode', ''), 40)
+                  && okStr(d.get('teacherReason', ''), 100)));
+    }
+
+    // الشاشة: إعادة إرسال بلاغ ألغته اللجنة (غياب أُعيد فتحه، أو إنهاء شعبة أُلغي) للقاعة والشعبة نفسيهما
+    function displayResend() {
+      return resource.data.get('cancelled', false) == true
+        && resource.data.get('kind', '') in ['absence', 'earlyFinish']
+        && request.resource.data.get('kind', '') == resource.data.kind
+        && request.resource.data.hall == resource.data.hall
+        && request.resource.data.get('examKey', '') == resource.data.get('examKey', '')
+        && validSupportRequest();
+    }
+
     // الشاشة: تأكيد أنها عرضت إشعار الاستلام فقط
     function displayAckUpdate() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displaySeenAck'])
@@ -365,7 +393,9 @@ service cloud.firestore {
       allow get: if true;                 // الشاشة تتحقق من إرسال الغياب سابقًا
       allow list: if canReadOps();
       allow create: if validAttendance();
-      allow update, delete: if isManager();
+      // إعادة فتح الغياب: يضع المدير علامة reopenedAtMs، ثم تستبدل شاشة القاعة نفسها التقرير مرة واحدة فتزول العلامة
+      allow update: if attendanceResubmit() || isManager();
+      allow delete: if isManager();
     }
 
     function validAttendance() {
@@ -382,6 +412,44 @@ service cloud.firestore {
         && okStr(d.get('sessionId', ''), 100)
         && okStr(d.get('date', ''), 20)
         && d.details is list && d.details.size() <= 60;
+    }
+
+    function attendanceResubmit() {
+      return resource.data.get('reopenedAtMs', 0) > resource.data.submittedAtMs
+        && request.resource.data.hall == resource.data.hall
+        && request.resource.data.periodText == resource.data.periodText
+        && request.resource.data.get('date', '') == resource.data.get('date', '')
+        && validAttendance();
+    }
+
+    // ---------------------------------------------------------- hallMessages
+    // إشعار إلى قاعة يرسله من له صلاحية الإدارة وحده: مستند لكل قاعة يحمل آخر إشعار. تقرؤه شاشة القاعة (بلا دخول) وتسجّل الظهور والاطلاع فقط.
+    match /hallMessages/{id} {
+      allow get: if true;
+      allow list: if isManager();
+      allow create: if isManager() && validHallMessage();
+      allow update: if hallMessageSeen() || (isManager() && validHallMessage());
+      allow delete: if isManager();
+    }
+
+    function validHallMessage() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['hall', 'text', 'periodText', 'createdAtMs', 'durationSec', 'shownAtMs', 'seenAtMs', 'sentBy'])
+        && d.keys().hasAll(['hall', 'text', 'periodText', 'createdAtMs', 'durationSec', 'shownAtMs', 'seenAtMs', 'sentBy'])
+        && okStr(d.hall, 40) && d.hall.size() > 0
+        && okStr(d.text, 300) && d.text.size() > 0
+        && okStr(d.periodText, 40)
+        && nearNow(d.createdAtMs, 900000, 900000)
+        && d.durationSec is int && d.durationSec >= 0 && d.durationSec <= 3600
+        && d.shownAtMs == 0 && d.seenAtMs == 0
+        && d.sentBy == myEmail();
+    }
+
+    function hallMessageSeen() {
+      let keys = request.resource.data.diff(resource.data).affectedKeys();
+      return keys.hasOnly(['shownAtMs', 'seenAtMs'])
+        && (!('shownAtMs' in keys) || (resource.data.shownAtMs == 0 && nearNow(request.resource.data.shownAtMs, 900000, 900000)))
+        && (!('seenAtMs' in keys) || (resource.data.seenAtMs == 0 && nearNow(request.resource.data.seenAtMs, 900000, 900000)));
     }
 
     // ------------------------------------------------------------- hallLocks
