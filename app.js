@@ -154,6 +154,18 @@ let currentHallLockId = "";
 let currentHallLockKey = "";
 let currentSessionId = sessionStorage.getItem("finalExamTimer.sessionId") || `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 sessionStorage.setItem("finalExamTimer.sessionId", currentSessionId);
+// نسخ التبويب ينسخ هوية الجلسة معه: لكل تبويب حيّ هوية وحده، وإلا فُتحت القاعة في تبويبين
+const sessionIdReady = (async () => {
+  if (!navigator.locks) return;
+  const hold = (id, waitMs) => new Promise(done => {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), waitMs);
+    navigator.locks.request("utas-session-" + id, { signal: c.signal }, () => { clearTimeout(t); done(true); return new Promise(() => {}); }).catch(() => { clearTimeout(t); done(false); });
+  });
+  if (await hold(currentSessionId, 2000)) return;      // المهلة: تحديث الصفحة قد يسبق تحرير الهوية من الصفحة السابقة
+  currentSessionId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  sessionStorage.setItem("finalExamTimer.sessionId", currentSessionId);
+  await hold(currentSessionId, 500);
+})().catch(() => {});
 let hallLockHeartbeatTimer = null;
 let hallLocksUnsubscribe = null;
 let currentHallLockUnsubscribe = null;
@@ -844,7 +856,7 @@ function updateTopDate(){
   document.querySelectorAll("#dateLine,.date-line").forEach(el => el.innerHTML = formatTopDate());
 }
 function updateCopyright(){
-  document.querySelectorAll(".copyright").forEach(el => { el.textContent = `Dr. Ahmed Arafat © ${toArabicDigits(new Date().getFullYear())}`; });
+  document.querySelectorAll(".copyright").forEach(el => { el.textContent = `© Dr. Ahmed Arafat ${toArabicDigits(new Date().getFullYear())}`; });
 }
 function updateFullscreenButtons(){
   const isFull = !!document.fullscreenElement;
@@ -975,7 +987,22 @@ function getScreenHall(){
   const h = localStorage.getItem(STORE_KEYS.screenHall) || "";
   return h && allExams.some(e => e.hall === h) ? h : "";
 }
-function setScreenHall(hall){ try { if (hall) localStorage.setItem(STORE_KEYS.screenHall, hall); } catch {} }
+function setScreenHall(hall){
+  if (!hall || localStorage.getItem(STORE_KEYS.screenHall) === hall) return;
+  try { localStorage.setItem(STORE_KEYS.screenHall, hall); localStorage.setItem(HALL_MOVE_SEEN, String(Math.max(0, ...Object.values(hallMoves()).map(m => Number(m && m.at) || 0)))); } catch {}
+}
+// نقل الشاشات عن بُعد: المدير يطلب من جهازه نقل شاشة قاعة إلى أخرى، فتنفّذه الشاشة بنفسها متى لم يكن عليها امتحان.
+// كل أمر يسري مرة واحدة، وعلى الشاشات التي خُصصت للقاعة قبله فقط.
+const HALL_MOVE_SEEN = "finalExamTimer.hallMoveSeen";
+function hallMoves(){ const m = cloudSettingsCache && cloudSettingsCache.hallMoves; return m && typeof m === "object" ? m : {}; }
+function applyHallMove(){
+  const own = localStorage.getItem(STORE_KEYS.screenHall) || "", m = own && !currentHall && hallMoves()[own];
+  if (!m || !(Number(m.at) > (Number(localStorage.getItem(HALL_MOVE_SEEN)) || 0))) return;
+  [STORE_KEYS.screenHall, STORE_KEYS.lastHall].forEach(k => localStorage.removeItem(k));
+  const select = document.getElementById("hallSelect"); if (select) select.value = "";
+  if (m.to) { localStorage.setItem(STORE_KEYS.screenHall, m.to); localStorage.setItem(STORE_KEYS.lastHall, m.to); }
+  localStorage.setItem(HALL_MOVE_SEEN, String(m.at));
+}
 function getFinishedAtMap(){ try { return JSON.parse(localStorage.getItem(FINISHED_AT_KEY) || "{}") || {}; } catch { return {}; } }
 function hallExamRunning(hall, now = Date.now()){
   return !!hall && allExams.some(e => e.hall === hall && getExamStart(e) <= now && getExamEnd(e) > now && !isSectionFinished(e));
@@ -1053,31 +1080,29 @@ function initHallScreen(){
   document.addEventListener("keydown", () => { if (document.body.classList.contains("hall-idle")) wake(); });
   document.addEventListener("pointerdown", () => { if (hallIdleTouchedAt) hallIdleTouchedAt = Date.now(); }, { passive: true });
   detectAutoFullscreen();
-  document.getElementById("screenHallSelect")?.addEventListener("change", e => {
-    const hall = e.target.value;
-    e.target.blur();
-    if (!hall) {                                // «كل القاعات»: الجهاز لم يعد مخصصًا لقاعة
-      [STORE_KEYS.screenHall, STORE_KEYS.lastHall].forEach(k => localStorage.removeItem(k));
-      populateHalls(false); return;
-    }
-    unlockAudio();
-    if (getAvailableHalls().includes(hall)) { openHallFullscreen(hall); return; }
-    setScreenHall(hall); populateHalls(false);
-  });
   document.addEventListener("fullscreenchange", hallScreenTick);
   setInterval(hallScreenTick, 1000);
 }
-// قائمة قاعة الشاشة تحت رسالة «لا يوجد امتحان»
-function paintScreenHallBar(show){
-  const bar = document.getElementById("screenHallBar"), sel = document.getElementById("screenHallSelect");
-  if (!bar || !sel) return;
-  bar.classList.toggle("hidden", !show);
-  if (!show || document.activeElement === sel) return;
-  const now = getAvailableHalls(), all = unique(allExams.map(e => e.hall)).sort((a,b)=>a.localeCompare(b,"ar",{numeric:true})).filter(h => !now.includes(h));
-  const opts = l => l.map(h => `<option value="${escapeHtml(h)}" data-no-i18n>${escapeHtml(h)}</option>`).join("");
-  const html = `<option value="">كل القاعات</option>` + (now.length ? `<optgroup label="لديها امتحان الآن">${opts(now)}</optgroup><optgroup label="بقية القاعات">${opts(all)}</optgroup>` : opts(all));
-  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
-  sel.value = getScreenHall();
+// الشاشة تُخصَّص وحدها للقاعة التي فُتحت عليها، وتُنقل إلى غيرها من هنا (من جهاز المدير) بلا لمسها
+function paintHallMove(){
+  const from = document.getElementById("hallMoveFrom"), to = document.getElementById("hallMoveTo"); if (!from || !to) return;
+  const halls = unique(allExams.map(e => e.hall)).sort((a,b)=>a.localeCompare(b,"ar",{numeric:true})).map(h => `<option value="${escapeHtml(h)}" data-no-i18n>${escapeHtml(h)}</option>`).join("");
+  const keep = [from.value, to.value];                 // تحديث الصفحة لا يمسح اختيارًا لم يُرسل بعد
+  from.innerHTML = `<option value="">اختر القاعة</option>` + halls;
+  to.innerHTML = `<option value="">اختر القاعة</option><option value="-">بلا تخصيص</option>` + halls;
+  [from, to].forEach((sel, i) => { sel.value = keep[i]; if (sel.selectedIndex < 0) sel.value = ""; });
+}
+async function sendHallMove(){
+  const from = document.getElementById("hallMoveFrom").value, target = document.getElementById("hallMoveTo").value, to = target === "-" ? "" : target;
+  if (!from || !target) return alert("اختر القاعتين أولًا.");
+  if (from === to) return alert("اختر قاعة مختلفة.");
+  if (!requireCloudForSharedSave()) return;
+  try {
+    await saveCloudSettings({ hallMoves: { ...hallMoves(), [from]: { to, at: Date.now() } } });
+    ["hallMoveFrom", "hallMoveTo"].forEach(id => { document.getElementById(id).value = ""; });
+    logAdminOperation("نقل شاشة قاعة", `${from} ← ${to || "بلا تخصيص"}`);
+    showAppToast("أُرسل الأمر، وتنفّذه الشاشة خلال ثوانٍ إن لم يكن عليها امتحان.", 4000);
+  } catch (err) { console.error(err); alert("تعذر إرسال الأمر."); }
 }
 
 // ملء الشاشة تلقائيًا عند فتح القاعة. المتصفح لا يسمح بذلك إلا مع لمسة من المستخدم؛
@@ -1398,7 +1423,6 @@ function renderNoExamState(){
   view?.classList.add("hidden");
   try { const select = document.getElementById("hallSelect"); if (select) select.value = ""; } catch {}
   empty.classList.remove("hidden");
-  paintScreenHallBar(false);
   const now = new Date();
   const hall = getScreenHall();
   const nextInHall = hall ? getNearestFutureExam(now, hall) : null;
@@ -1433,7 +1457,6 @@ function renderNoExamState(){
   if (firstStart && now < firstStart) {
     const f = formatShortDateTime(firstStart);
     empty.innerHTML = `<h2>لم تبدأ الامتحانات النهائية للفصل الدراسي (${escapeHtml(term.semester)}) بعد</h2>${ayLine}` + (hall ? `<p class="empty-hall">قاعة ${escapeHtml(hall)}</p>${hallLine()}` : `<p>وتبدأ يوم ${escapeHtml(f.day)} ${escapeHtml(f.date)}</p>`);
-    paintScreenHallBar(true);
     return;
   }
   const next = hall ? null : getNearestFutureExam(now);
@@ -1442,7 +1465,6 @@ function renderNoExamState(){
     const f = formatShortDateTime(getExamStart(next));
     empty.innerHTML = `<h2>لا يوجد امتحانات حاليًا</h2><p>أقرب امتحان سيكون بتاريخ ${escapeHtml(f.day)} ${escapeHtml(f.date)}</p><p>الساعة ${escapeHtml(f.time)}</p>`;
   } else empty.innerHTML = `<h2>لا توجد امتحانات حاليًا</h2>`;
-  paintScreenHallBar(true);
 }
 function getExamsForHall(hall){
   const now = new Date();
@@ -2727,7 +2749,7 @@ function handleForcedHallRelease(reason=""){
   fifteenMinuteHandled = false;
   try { localStorage.removeItem(STORE_KEYS.lastHall); } catch {}
   try { const select = document.getElementById("hallSelect"); if (select) select.value = ""; } catch {}
-  showAutoHomeState("تم تحرير هذه القاعة من قبل المسؤول.", 5);
+  showAutoHomeState(reason === "taken" ? "القاعة مفتوحة على شاشة أخرى." : "تم تحرير هذه القاعة من قبل المسؤول.", 5);
 }
 function watchCurrentHallLock(lockId){
   stopCurrentHallLockWatcher();
@@ -2755,7 +2777,9 @@ function watchCurrentHallLock(lockId){
   }
 }
 
-async function releaseCurrentHallLock(){
+let hallLockReleasing = Promise.resolve();
+function releaseCurrentHallLock(){ return (hallLockReleasing = doReleaseHallLock()); }
+async function doReleaseHallLock(){
   if (!currentHallLockId || !hallLocksCollection()) { currentHallLockId = ""; currentHallLockKey = ""; stopCurrentHallLockWatcher(); return; }
   const lockId = currentHallLockId;
   currentHallLockId = "";
@@ -2781,33 +2805,65 @@ function startHallLockHeartbeat(){
   if (hallLockHeartbeatTimer) clearInterval(hallLockHeartbeatTimer);
   hallLockHeartbeatTimer = setInterval(heartbeatHallLock, 30000);
 }
+let hallLockRetryTimer = null;
+// القاعة في مكان واحد فقط، أيًا كان الرابط الذي فُتحت منه (سيرفر الجامعة أو Vercel): القفل في قاعدة البيانات المشتركة بينهما.
+// own: حجزناها، busy: مفتوحة على شاشة أخرى، unknown: تعذر التحقق (انقطاع الإنترنت)
+async function tryHallLock(hall, period){
+  const id = hallLockKeyFor(hall, period), col = hallLocksCollection();
+  const limit = job => Promise.race([job, new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 8000))]);
+  const taken = d => !!d && !d.forceClose && !!d.sessionId && d.sessionId !== currentSessionId;
+  const fresh = d => Date.now() - Number(d.updatedAtMs || d.openedAtMs || 0) <= 3 * 60 * 1000;
+  const read = async k => { const snap = await limit(col.doc(k).get()); return snap.exists ? (snap.data() || {}) : null; };
+  try {
+    // كل فترات القاعة اليوم لا هذه الفترة وحدها: الشاشة التي انتهت فترتها ما زالت صاحبة القاعة
+    const ids = unique([id, ...allExams.filter(e => e.hall === hall && isSameDay(getExamStart(e), new Date())).map(e => hallLockKeyFor(hall, e.period))]);
+    for (const d of await Promise.all(ids.map(read))) if (taken(d) && fresh(d)) return { state: "busy", data: d };
+    const now = Date.now();
+    await limit(col.doc(id).set({ hall, periodText: hallLockLabel(period), sessionId: currentSessionId, openedAtMs: now, updatedAtMs: now, forceClose:false, userAgent: String(navigator.userAgent || "").slice(0, 300) }));
+    return { state: "own", id, at: now };
+  } catch (err) {
+    console.warn("Hall lock failed", err);
+    if (!/permission-denied/.test(String(err && err.code))) return { state: "unknown" };
+    // رفضت القواعد الحجز (بساعة الخادم لا بساعة هذا الجهاز): سبقنا إليها جهاز آخر
+    try { const d = await read(id); if (taken(d)) return { state: "busy", data: d }; } catch {}
+    return { state: "unknown" };
+  }
+}
+function keepHallLock(hall, period, res){
+  currentHallLockId = res.id;
+  currentHallLockKey = `${hall}|${hallLockLabel(period)}`;
+  currentHallLockOpenedAt = res.at;
+  startHallLockHeartbeat();
+  watchCurrentHallLock(res.id);
+}
+// فُتحت بلا حجز لانقطاع الاتصال: يُعاد الحجز كل 10 ثوانٍ، فإن تبيّن أنها مفتوحة في مكان آخر أُغلقت هنا
+function retryHallLock(hall, period){
+  clearInterval(hallLockRetryTimer);
+  const id = hallLockKeyFor(hall, period); let busy = false;
+  const stop = timer => { clearInterval(timer); if (hallLockRetryTimer === timer) hallLockRetryTimer = null; };
+  const timer = hallLockRetryTimer = setInterval(async () => {
+    const mine = () => hallLockRetryTimer === timer && currentHall === hall && !currentHallLockId && hallLockKeyFor(hall, currentPeriod) === id;
+    if (busy) return;
+    if (!mine()) { stop(timer); return; }
+    busy = true;
+    const res = await tryHallLock(hall, period);
+    busy = false;
+    if (!mine()) { stop(timer); if (res.state === "own" && currentHallLockId !== id) hallLocksCollection().doc(id).delete().catch(() => {}); return; }
+    if (res.state === "own") { stop(timer); keepHallLock(hall, period, res); }
+    else if (res.state === "busy") { stop(timer); handleForcedHallRelease("taken"); }
+  }, 10000);
+}
 async function acquireHallLock(hall, period){
   if (!hall || !period || !hallLocksCollection()) return { ok:true };
   const id = hallLockKeyFor(hall, period);
   if (currentHallLockId === id) { heartbeatHallLock(); return { ok:true }; }
+  await sessionIdReady;
+  await Promise.race([hallLockReleasing, new Promise(done => setTimeout(done, 3000))]);   // تحرير سابق لم يكتمل قد يحذف الحجز الجديد
   if (currentHallLockId && currentHallLockId !== id) await releaseCurrentHallLock();
-  try {
-    const ref = hallLocksCollection().doc(id);
-    const snap = await ref.get();
-    const now = Date.now();
-    if (snap.exists) {
-      const data = snap.data() || {};
-      const stale = now - Number(data.updatedAtMs || data.openedAtMs || 0) > 3 * 60 * 1000;
-      const sameSession = data.sessionId === currentSessionId;
-      const released = !!data.forceClose;
-      if (!stale && !sameSession && !released) return { ok:false, data };
-    }
-    await ref.set({ hall, periodText: hallLockLabel(period), sessionId: currentSessionId, openedAtMs: now, updatedAtMs: now, forceClose:false, userAgent: String(navigator.userAgent || "").slice(0, 300) });
-    currentHallLockId = id;
-    currentHallLockKey = `${hall}|${hallLockLabel(period)}`;
-    currentHallLockOpenedAt = now;
-    startHallLockHeartbeat();
-    watchCurrentHallLock(id);
-    return { ok:true };
-  } catch (err) {
-    console.error(err);
-    return { ok:true };
-  }
+  const res = await tryHallLock(hall, period);
+  if (res.state === "busy") return { ok:false, data: res.data };
+  if (res.state === "own") keepHallLock(hall, period, res); else retryHallLock(hall, period);
+  return { ok:true };
 }
 function showHallLockedState(hall, lockData={}){
   currentHall = "";
@@ -2878,6 +2934,7 @@ function stopHallLocksListener(){
   if (hallLocksUnsubscribe) { try { hallLocksUnsubscribe(); } catch {} hallLocksUnsubscribe = null; }
 }
 function initHallLockAdmin(){
+  document.getElementById("hallMoveBtn")?.addEventListener("click", sendHallMove);
   document.getElementById("adminCallsDate")?.addEventListener("change", startAdminCalls);
   document.getElementById("adminCallsList")?.addEventListener("click", e => onCallAction(e, adminCallsCache));
   if (!hallLocksCollection()) return;
@@ -2918,7 +2975,6 @@ async function renderHall(hall){
   currentHall = hall;
   localStorage.setItem(STORE_KEYS.lastHall, hall);
   setScreenHall(hall);
-  paintScreenHallBar(false);
   activePeriodExams = nextExams;
   currentPeriod = nextPeriod;
   setup.classList.add("hidden"); empty.classList.add("hidden"); view.classList.remove("hidden");
@@ -3239,6 +3295,7 @@ function syncManagerFeatures(){
       populateEditDates();
     }
     startHallLocksListener();
+    paintHallMove();
     if (!adminCallsUnsubscribe) startAdminCalls();
     loadStaffList();
     purgeLegacySecretsIfNeeded();
@@ -3376,6 +3433,7 @@ function goHome(restoreLastHall = true){
 }
 function populateHalls(restoreLastHall = true){
   refreshAllExams();
+  applyHallMove();
   const select = document.getElementById("hallSelect"); if (!select) return;
   const halls = getAvailableHalls();
   const setup = document.getElementById("setupPanel");
@@ -3387,7 +3445,6 @@ function populateHalls(restoreLastHall = true){
     renderNoExamState();
     return;
   }
-  paintScreenHallBar(false);
   empty?.classList.add("hidden");
   view?.classList.add("hidden");
   setup?.classList.remove("hidden");

@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=113" />
-  <link rel="stylesheet" href="stats.css?v=113" />
-  <script src="https-only.js?v=113"></script>
-  <script src="i18n-en.js?v=113"></script>
-  <script src="i18n.js?v=113"></script>
-  <link rel="stylesheet" href="admin.css?v=113" />
-  <link rel="stylesheet" href="lang-en.css?v=113" />
+  <link rel="stylesheet" href="style.css?v=114" />
+  <link rel="stylesheet" href="stats.css?v=114" />
+  <script src="https-only.js?v=114"></script>
+  <script src="i18n-en.js?v=114"></script>
+  <script src="i18n.js?v=114"></script>
+  <link rel="stylesheet" href="admin.css?v=114" />
+  <link rel="stylesheet" href="lang-en.css?v=114" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -63,9 +63,8 @@
     </section>
 
     <section id="emptyState" class="empty-state hidden"><h2>لا توجد امتحانات نهائية في الوقت الحالي</h2></section>
-    <div id="screenHallBar" class="screen-hall-bar hidden"><label for="screenHallSelect">القاعة</label><select id="screenHallSelect"></select></div>
     <div id="idleScreen" class="idle-screen hidden" role="button" tabindex="0"><span>وضع توفير الطاقة — المس الشاشة</span></div>
-    <footer class="copyright">Dr. Ahmed Arafat © 2026</footer>
+    <footer class="copyright">© Dr. Ahmed Arafat 2027</footer>
   </main>
 
   <section id="adminPage" class="admin-embedded hidden" aria-label="صفحة الإعدادات">
@@ -300,6 +299,11 @@
               <div class="settings-form-grid two-cols"><label>اليوم<select id="adminCallsDate"></select></label></div>
               <div id="adminCallsList" class="admin-calls-list"></div>
             </section>
+            <section class="admin-card settings-card compact-card">
+              <h2>نقل شاشة إلى قاعة أخرى</h2>
+              <div class="settings-form-grid two-cols"><label>شاشة القاعة<select id="hallMoveFrom"></select></label><label>تُنقل إلى<select id="hallMoveTo"></select></label></div>
+              <div class="actions-row"><button id="hallMoveBtn" class="primary-btn" type="button">نقل الشاشة</button></div>
+            </section>
           </section>
 
           <section class="settings-section" data-settings-section="statistics" data-perm="stats">
@@ -436,7 +440,7 @@
     </section>
 
   </main>
-  <footer class="copyright admin-copyright">Dr. Ahmed Arafat © 2026</footer>
+  <footer class="copyright admin-copyright">© Dr. Ahmed Arafat 2027</footer>
 
 
   </section>
@@ -490,7 +494,7 @@
         <div id="supportNotifications" class="support-notifications-list" tabindex="0" role="region" aria-label="الإشعارات"></div>
       </section>
     </main>
-    <footer class="copyright admin-copyright">Dr. Ahmed Arafat © 2026</footer>
+    <footer class="copyright admin-copyright">© Dr. Ahmed Arafat 2027</footer>
   </section>
 
   <div id="supportRequestModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="supportRequestTitle">
@@ -632,17 +636,17 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=113"></script>
+  <script src="firebase-config.js?v=114"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="note-crypto.js?v=113"></script>
-  <script src="stats-engine.js?v=113"></script>
-  <script src="report-model.js?v=113"></script>
-  <script src="report-html.js?v=113"></script>
-  <script src="report-paginate.js?v=113"></script>
-  <script src="pdf-writer.js?v=113"></script>
-  <script src="report-xlsx.js?v=113"></script>
-  <script src="stats-ui.js?v=113"></script>
-  <script src="course-depts.js?v=113"></script>
-  <script src="app.js?v=113"></script>
+  <script src="note-crypto.js?v=114"></script>
+  <script src="stats-engine.js?v=114"></script>
+  <script src="report-model.js?v=114"></script>
+  <script src="report-html.js?v=114"></script>
+  <script src="report-paginate.js?v=114"></script>
+  <script src="pdf-writer.js?v=114"></script>
+  <script src="report-xlsx.js?v=114"></script>
+  <script src="stats-ui.js?v=114"></script>
+  <script src="course-depts.js?v=114"></script>
+  <script src="app.js?v=114"></script>
 </body>
 </html>

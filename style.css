@@ -2309,10 +2309,8 @@ body.admin-mode{padding-bottom:0}
 .fs-locked .fullscreen-btn{display:none!important}
 .idle-screen{position:fixed;inset:0;z-index:30000;background:#000;display:flex;align-items:flex-end;justify-content:center;padding:32px;cursor:pointer}
 .idle-screen span{color:#4A4A4A;font-size:18px}
-.idle-screen.hidden,.screen-hall-bar.hidden{display:none!important}
+.idle-screen.hidden{display:none!important}
 .hall-idle *{animation:none!important;transition:none!important}
-.screen-hall-bar{display:flex;align-items:center;justify-content:center;gap:12px;margin:18px auto 0;color:var(--muted);font-size:18px;font-weight:600}
-.screen-hall-bar select{min-width:220px;height:46px;border:1px solid #C6D6EE;border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-weight:700;padding:0 14px}
 #emptyState .empty-hall{font-weight:700;color:var(--ink)}
 .support-notification .note-acts{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:nowrap;justify-content:flex-end}
 #callEditModal .modal-actions{margin-top:20px}

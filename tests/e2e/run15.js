@@ -42,12 +42,12 @@ const db = (p, k) => p.evaluate(k => window.__DB__.get(k), k), set = (p, k, v) =
   console.log('— ٥: قاعة بلا امتحان وغيرها لديها');
   p = await hall('08:10:00', 'C106'); await jump(p, 125); await p.evaluate(() => goHome(false)); await L.sleep(400);
   ok('C106 بين فترتين: موعدها التالي هي', /في قاعة C106/.test(await txt(p, '#emptyState')) && /الساعة 11:00/.test(await txt(p, '#emptyState')), await txt(p, '#emptyState'));
-  await p.select('#screenHallSelect', 'B200'); await L.sleep(400); ok('تغيير القاعة من القائمة', /في قاعة B200/.test(await txt(p, '#emptyState')) && /14:00/.test(await txt(p, '#emptyState')), await txt(p, '#emptyState'));
-  await jump(p, 60); await L.sleep(4500); ok('وقت امتحان C106: شاشة B200 تبقى على رسالتها', /B200/.test(await txt(p, '#emptyState'))); await p.select('#screenHallSelect', 'C106'); await L.sleep(1200); ok('واختيار قاعة لديها امتحان يفتحها', await vis(p, '#examView') && await txt(p, '#hallName') === 'C106');
+  await p.evaluate(() => { setScreenHall('B200'); localStorage.setItem('finalExamTimer.lastHall', 'B200'); populateHalls(false); }); await L.sleep(400); ok('جهاز مخصص لـ B200', /في قاعة B200/.test(await txt(p, '#emptyState')) && /14:00/.test(await txt(p, '#emptyState')), await txt(p, '#emptyState'));
+  await jump(p, 60); await L.sleep(4500); ok('وقت امتحان C106: شاشة B200 تبقى على رسالتها', /B200/.test(await txt(p, '#emptyState'))); ok('ولا قائمة قاعات في الصفحة', !(await p.$('#screenHallSelect')) && !(await vis(p, '#hallSelect')));
 
   { const g = await page('07:00:00'); await g.goto(base + '/', { waitUntil: 'load' }); await L.sleep(2500); await g.evaluate(() => { allExams = allExams.filter(e => e.date >= '2027-01-02'); }); const t0 = await txt(g, '#emptyState');
     ok('صفحة رئيسية غير مخصصة لقاعة: الرسالة العامة وأقرب امتحان', /لا يوجد امتحانات حاليًا/.test(t0) && /أقرب امتحان سيكون بتاريخ/.test(t0) && /08:00/.test(t0) && !/قاعة/.test(t0), t0); await g.screenshot({ path: '/tmp/v110.png' });
-    await g.select('#screenHallSelect', 'B200'); await L.sleep(300); const t1 = await txt(g, '#emptyState'); await g.select('#screenHallSelect', ''); await L.sleep(300); ok('اختيار قاعة ثم «كل القاعات» يعيد الرسالة العامة', /في قاعة B200/.test(t1) && await txt(g, '#emptyState') === t0, t1); }
+ok('ولا قائمة قاعات تحتها', !(await g.$('#screenHallSelect')) && !(await vis(g, '#hallSelect'))); }
 
   console.log('— ١: تعديل الإشعارات وإلغاؤها');
   const cs = Object.assign({}, call('c1', 'C104', 'حالة غش'), call('c2', 'C106', 'استفسار'), call('e1', 'C106', 'انتهاء اختبار', { kind: 'earlyFinish', message: 'انتهى' }));

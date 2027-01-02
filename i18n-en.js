@@ -2545,6 +2545,46 @@ window.UTASI18N_EN = [
 "At least 10 characters"
 ],
 [
+"نقل شاشة إلى قاعة أخرى",
+"Move a screen to another hall"
+],
+[
+"شاشة القاعة",
+"Screen of hall"
+],
+[
+"تُنقل إلى",
+"Move to"
+],
+[
+"نقل الشاشة",
+"Move screen"
+],
+[
+"بلا تخصيص",
+"Unassigned"
+],
+[
+"نقل شاشة قاعة",
+"Hall screen moved"
+],
+[
+"اختر القاعتين أولًا.",
+"Choose both halls first."
+],
+[
+"اختر قاعة مختلفة.",
+"Choose a different hall."
+],
+[
+"أُرسل الأمر، وتنفّذه الشاشة خلال ثوانٍ إن لم يكن عليها امتحان.",
+"Sent. The screen will switch within seconds unless an exam is running on it."
+],
+[
+"تعذر إرسال الأمر.",
+"Could not send the request."
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],
