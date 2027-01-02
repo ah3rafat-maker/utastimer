@@ -441,6 +441,10 @@ async function handleAuthStateChanged(user){
   if (serial !== authStateSerial) return;
   setCloudStatus(`متصل بالمزامنة السحابية: ${ident.name} (${roleLabelOf(ident.role, ident.title)})`);
   syncAuthDependentUi();
+  if (Date.now() - Date.parse(user.metadata?.lastSignInTime || "") < 60000) setLastActivity(Date.now());   // دخول جديد الآن
+  clearAdminInactivityTimers(); resetAdminInactivity();   // تبدأ مراقبة الخمول مع الجلسة نفسها، لا مع أول حركة
+  adminIdleTick();
+  maybeAutoBackup();
 }
 function initCloudAuth(){
   if (!hasFirebaseConfig() || !hasFirebaseAuth()) { authInitialResolved = true; return; }
@@ -2539,7 +2543,7 @@ function openEarlyFinishModal(){
   earlyFinishDraft = null;
   confirm.classList.add("hidden");
   options.classList.remove("hidden");
-  options.innerHTML = activePeriodExams.map(e => `<button type="button" class="secondary-btn" data-finish-key="${escapeHtml(sectionExamKey(e))}">${dataHtml(e.courseName)}<br><small>${escapeHtml(e.courseCode)} — ${escapeHtml(getSectionTypeLabel(e.section))}</small></button>`).join("");
+  options.innerHTML = activePeriodExams.map(e => `<button type="button" class="secondary-btn" data-finish-key="${escapeHtml(sectionExamKey(e))}">${dataHtml(e.courseName)}<small>${escapeHtml(e.courseCode)} — ${escapeHtml(getSectionTypeLabel(e.section))}</small></button>`).join("");
   modal.classList.remove("hidden");
 }
 function closeEarlyFinishModal(){
@@ -3048,7 +3052,7 @@ function showConfirmModal(message, title="تأكيد", options={}){
       if (typeof options.countdownText === "function") {
         const paint = () => { msgEl.textContent = options.countdownText(Math.max(0, Math.ceil((autoMs - (Date.now() - startedAt)) / 1000))); };
         paint();
-        tick = setInterval(paint, 1000);
+        tick = setInterval(() => { if (Date.now() - startedAt >= autoMs) cleanup(autoAnswer); else paint(); }, 1000);   // بالساعة: يشمل وقت نوم الجهاز
       }
       autoTimer = setTimeout(() => { if (tick) clearInterval(tick); cleanup(autoAnswer); }, autoMs);
       const origCleanup = cleanup;
@@ -3098,6 +3102,7 @@ function adminLogout(){
   stopHallLocksListener();
   const u = cloudAuth && cloudAuth.currentUser;
   if (u && !u.isAnonymous) cloudAuth.signOut().catch(()=>{});   // لا نُنهي جلسة لجنة الدعم المجهولة هنا
+  try { sessionStorage.removeItem(ACTIVITY_KEY); } catch {}
   clearAdminInactivityTimers();
   applyAdminPanelVisibility();
   if (window.UTASStatsUI) window.UTASStatsUI.onLogout();
@@ -3106,50 +3111,88 @@ function clearAdminInactivityTimers(){
   if (adminIdleCheckTimer) clearInterval(adminIdleCheckTimer);
   adminIdleCheckTimer = null;
 }
-// مهلة الخمول: 5 دقائق بلا أي نشاط حقيقي للمستخدم (حركة فعلية للمؤشر/نقر/كتابة/لمس/عجلة)، ثم تنبيه ظاهر لمدة دقيقة قبل الخروج.
-// الفحص يقارن توقيت آخر نشاط بالساعة كل ثانيتين (لا يعتمد على مؤقت واحد طويل قد يُلغى أو يتأخر)، فيعمل بعد نوم الجهاز أيضًا.
+// مهلة الخمول: 5 دقائق في الإعدادات (وساعة في صفحة لجنة الدعم لمن دخلها بحسابه)، ثم تنبيه لمدة دقيقة قبل الخروج.
+// كل الحساب بالساعة الفعلية منذ آخر نشاط: وقت نوم الجهاز محسوب، وأول حركة بعد الاستيقاظ لا تُصفّر المهلة.
+// وللجلسة سقف 12 ساعة من وقت الدخول مهما كان النشاط (تفرضه القواعد ودالة الخادم أيضًا).
 const ADMIN_IDLE_MS = 5 * 60 * 1000;
+const SUPPORT_STAFF_IDLE_MS = 60 * 60 * 1000;
 const ADMIN_IDLE_WARN_MS = 60 * 1000;
+const STAFF_SESSION_MAX_MS = 12 * 3600 * 1000;
+const ACTIVITY_KEY = "finalExamTimer.lastActivity";
 let adminIdleWarningOpen = false;
-let adminLastActivity = Date.now();
+let adminLastActivity = 0;
 let adminIdleCheckTimer = null;
+let staffSessionEnding = false;
 function adminIdleLimits(){
   const o = window.UTAS_IDLE_OVERRIDE;                 // ربط للاختبارات الآلية فقط (يقصّر المهلة)
-  return { idle: (o && o.idleMs > 0) ? o.idleMs : ADMIN_IDLE_MS, warn: (o && o.warnMs > 0) ? o.warnMs : ADMIN_IDLE_WARN_MS };
+  return { idle: (o && o.idleMs > 0) ? o.idleMs : (location.hash === "#support" ? SUPPORT_STAFF_IDLE_MS : ADMIN_IDLE_MS), warn: (o && o.warnMs > 0) ? o.warnMs : ADMIN_IDLE_WARN_MS };
+}
+function idleWatchOn(){ return (location.hash === "#admin" || location.hash === "#support") && staffSessionActive(); }
+function setLastActivity(ms){ adminLastActivity = ms; try { sessionStorage.setItem(ACTIVITY_KEY, String(ms)); } catch {} }
+function staffSessionTooOld(){
+  const t = Date.parse(cloudAuth?.currentUser?.metadata?.lastSignInTime || "");
+  return Number.isFinite(t) && Date.now() - t >= STAFF_SESSION_MAX_MS;
 }
 function resetAdminInactivity(){
-  if (location.hash !== "#admin" || !staffSessionActive()) return;
-  if (adminIdleWarningOpen) return;   // أثناء التنبيه: لا يُلغيه إلا ضغط "البقاء متصلًا"
-  adminLastActivity = Date.now();
-  if (!adminIdleCheckTimer) adminIdleCheckTimer = setInterval(adminIdleTick, 2000);
+  if (!idleWatchOn() || adminIdleWarningOpen || staffSessionEnding) return;   // أثناء التنبيه: لا يُلغيه إلا ضغط "البقاء متصلًا"
+  if (!adminIdleCheckTimer) {
+    // بداية المراقبة: بعد تحديث الصفحة يُستكمل العدّ من آخر نشاط محفوظ، لا من الصفر
+    let saved = 0; try { saved = Number(sessionStorage.getItem(ACTIVITY_KEY)) || 0; } catch {}
+    setLastActivity(saved > 0 && saved <= Date.now() ? saved : Date.now());
+    adminIdleCheckTimer = setInterval(adminIdleTick, 2000);
+  }
+  if (Date.now() - adminLastActivity >= adminIdleLimits().idle) { adminIdleTick(); return; }   // استيقظ الجهاز بعد انقضاء المهلة
+  setLastActivity(Date.now());
 }
+let adminIdleTickAt = 0;
 function adminIdleTick(){
-  if (location.hash !== "#admin" || !staffSessionActive()) { clearAdminInactivityTimers(); return; }
-  if (adminIdleWarningOpen) return;
-  if (Date.now() - adminLastActivity >= adminIdleLimits().idle) showAdminInactivityWarning();
+  if (!staffSessionActive()) { clearAdminInactivityTimers(); return; }
+  if (!idleWatchOn() || adminIdleWarningOpen) return;
+  // متابعة الاستدعاءات أثناء اختبار جارٍ استخدامٌ فعلي وإن لم تتحرك الفأرة؛ أما فترة نوم الجهاز (فجوة بين الفحوص) فتُحسب خمولًا
+  const now = Date.now(), awake = now - adminIdleTickAt < 120000;
+  adminIdleTickAt = now;
+  if (awake && location.hash === "#support" && document.visibilityState === "visible" && now - adminLastActivity < adminIdleLimits().idle && allExams.some(e => getExamStart(e) - EXAM_GATE_MS <= now && getExamEnd(e) > now)) setLastActivity(now);
+  const gap = Date.now() - adminLastActivity, lim = adminIdleLimits();
+  if (staffSessionTooOld()) endStaffSession("انتهت مدة الجلسة (12 ساعة). سجّل الدخول من جديد.");
+  else if (gap >= lim.idle + lim.warn) endStaffSession("انتهت الجلسة لعدم النشاط. سجّل الدخول من جديد.");
+  else if (gap >= lim.idle) showAdminInactivityWarning();
+}
+function endStaffSession(message){
+  if (staffSessionEnding) return;
+  staffSessionEnding = true;
+  try {
+    if (modalResolve) document.getElementById("confirmNoBtn")?.click();   // نافذة تأكيد مفتوحة: تُغلق بالرفض
+    adminLogout();
+    if (location.hash === "#support") location.hash = "admin";
+    setStaffLoginError(message);
+    if (message) showAppToast(message, 5000);
+  } finally { staffSessionEnding = false; }
 }
 async function showAdminInactivityWarning(){
-  if (location.hash !== "#admin" || !staffSessionActive() || adminIdleWarningOpen) return;
+  if (!idleWatchOn() || adminIdleWarningOpen) return;
   adminIdleWarningOpen = true;
+  const lim = adminIdleLimits(), endAt = adminLastActivity + lim.idle + lim.warn;
+  if (location.hash === "#support") playBeep(1);
   let stay = false;
   try {
     stay = await showConfirmModal("", "تنبيه الخصوصية", {
       yesText: "البقاء متصلًا", noText: "تسجيل الخروج",
-      autoAfterMs: adminIdleLimits().warn, autoAnswer: false,
+      autoAfterMs: Math.max(1, endAt - Date.now()), autoAnswer: false,
       countdownText: sec => `لم يُسجَّل أي نشاط منذ فترة. سيتم تسجيل خروجك تلقائيًا بعد ${sec} ثانية حفاظًا على خصوصية البيانات. هل تريد البقاء متصلًا؟`
     });
   } catch (err) { console.error(err); stay = false; }
   finally { adminIdleWarningOpen = false; }
-  if (stay) resetAdminInactivity();
-  else adminLogout();
+  if (!staffSessionActive()) return;
+  if (stay && Date.now() < endAt) { setLastActivity(Date.now()); return; }
+  endStaffSession(Date.now() >= endAt ? "انتهت الجلسة لعدم النشاط. سجّل الدخول من جديد." : "");
 }
+["visibilitychange", "pageshow", "focus", "online"].forEach(ev => (ev === "visibilitychange" ? document : window).addEventListener(ev, () => adminIdleTick()));
 function attachAdminActivityWatchers(){
   // نشاط المستخدم الحقيقي فقط: حركة المؤشر تُحتسب إن تغيّر موضعه فعلًا (المتصفح قد يُطلق mousemove وهميًا عند تغيّر محتوى الصفحة
   // تحت مؤشر ساكن، وهذا كان يمنع انتهاء المهلة)، ولا يُحتسب scroll لأنه قد يحدث برمجيًا.
   let lx = null, ly = null;
   const mark = () => {
-    const adminPage = document.getElementById("adminPage");
-    if (adminPage && !adminPage.classList.contains("hidden")) resetAdminInactivity();
+    if (idleWatchOn()) resetAdminInactivity();
   };
   ["mousemove", "pointermove"].forEach(ev => document.addEventListener(ev, e => {
     const x = e.screenX, y = e.screenY;
@@ -3595,7 +3638,8 @@ function initTermSettings(){
     const newSupportCode = supportNewCodeInput ? supportNewCodeInput.value.trim() : "";
     const confirmSupportCode = supportConfirmCodeInput ? supportConfirmCodeInput.value.trim() : "";
     if (!requireCloudForSharedSave()) return;
-    if (newSupportCode.length < 8) return alert("رمز لجنة الدعم يجب ألا يقل عن 8 خانات (الرموز القصيرة يمكن تخمينها بسهولة).");
+    if (newSupportCode.length < 10) return alert("رمز لجنة الدعم يجب ألا يقل عن 10 خانات (الرموز القصيرة يمكن تخمينها بسهولة).");
+    if (/^[0-9٠-٩]+$/.test(newSupportCode)) return alert("الرمز ضعيف: أضف حروفًا مع الأرقام.");
     if (new Set(newSupportCode.split("")).size < 5) return alert("الرمز ضعيف: استخدم 5 محارف مختلفة على الأقل.");
     if (/^(?:0123|1234|2345|3456|4567|5678|6789|abcd|qwer)/i.test(newSupportCode) || /^(.)\1+$/.test(newSupportCode)) return alert("الرمز ضعيف (تسلسل أو تكرار). اختر رمزًا أقوى.");
     if (newSupportCode !== confirmSupportCode) return alert("الرمز الجديد وتأكيده غير متطابقين.");
@@ -3916,7 +3960,7 @@ function summarizeStudentCountsFromFlatRows(rows){
   return summarizeStudentCountsFromWorkbookRows([{ name:'Sheet1', rows: rows || [] }]);
 }
 async function loadStudentCountsWorkbook(file){
-  const problem = validateExcelFile(file);
+  const problem = validateExcelFile(file) || await excelContentProblem(file);
   if (problem) throw new Error(problem);
   const data = new Uint8Array(await file.arrayBuffer());
   const wb = XLSX.read(data, XLSX_SAFE_READ_OPTS);
@@ -4099,7 +4143,48 @@ function initReportTools(){
   });
 }
 
+// ---------------------------------------------------------------- نسخة احتياطية (لمن له صلاحية الإدارة)
+// ملف JSON على جهاز المدير: كل البيانات عدا الرموز والمفاتيح (private/*). بيانات الطلبة المشفّرة تبقى مشفّرة داخله.
+const BACKUP_AUTO_KEY = "finalExamTimer.backupAuto", BACKUP_LAST_KEY = "finalExamTimer.backupLast";
+async function buildBackup(){
+  const out = { app: "utastimer", at: new Date().toISOString(), by: getCurrentAdminLabel(), data: {} };
+  for (const path of ["settings/config", "settings/permissions", "examData/main"]) { const s = await firestoreDoc(path.split("/")).get(); if (s.exists) out.data[path] = s.data(); }
+  for (const c of ["supportRequests", "attendanceReports", ...(sessionCanReadNotes() ? ["committeeNotes"] : []), "hallMessages", "operationLogs", "staff"]) { const s = await cloudDb.collection(c).get(); s.docs.forEach(d => { out.data[`${c}/${d.id}`] = d.data(); }); }
+  return out;
+}
+async function downloadBackup(auto){
+  const st = document.getElementById("backupStatus"), btn = document.getElementById("backupBtn");
+  if (!cloudDb || !adminSessionActive()) return false;
+  if (btn) btn.disabled = true;
+  if (st) st.textContent = "جارٍ تجهيز النسخة الاحتياطية…";
+  try {
+    const b = await buildBackup(), a = document.createElement("a"), url = URL.createObjectURL(new Blob([JSON.stringify(b)], { type: "application/json" }));
+    a.href = url; a.download = `نسخة احتياطية - منصة الامتحانات - ${localDateKey(new Date())}.json`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    localStorage.setItem(BACKUP_LAST_KEY, String(Date.now()));
+    paintBackupStatus();
+    if (!auto) logAdminOperation("نسخة احتياطية", `${Object.keys(b.data).length} مستند`);
+    return true;
+  } catch (err) { console.error(err); if (st) st.textContent = "تعذر إنشاء النسخة الاحتياطية."; return false; }
+  finally { if (btn) btn.disabled = false; }
+}
+function paintBackupStatus(){
+  const st = document.getElementById("backupStatus"), cb = document.getElementById("backupAuto"), last = Number(localStorage.getItem(BACKUP_LAST_KEY)) || 0;
+  if (cb) cb.checked = localStorage.getItem(BACKUP_AUTO_KEY) === "1";
+  if (!st) return;
+  const f = last ? formatShortDateTime(new Date(last)) : null;
+  st.textContent = f ? `آخر نسخة على هذا الجهاز: ${f.date} — ${f.time}` : "لا توجد نسخة على هذا الجهاز بعد.";
+}
+function maybeAutoBackup(){
+  paintBackupStatus();
+  if (!adminSessionActive() || localStorage.getItem(BACKUP_AUTO_KEY) !== "1") return;
+  const last = Number(localStorage.getItem(BACKUP_LAST_KEY)) || 0;
+  if (!isSameDay(new Date(last), new Date())) downloadBackup(true);
+}
+
 function initAdmin(){
+  document.getElementById("backupBtn")?.addEventListener("click", () => downloadBackup(false));
+  document.getElementById("backupAuto")?.addEventListener("change", e => { localStorage.setItem(BACKUP_AUTO_KEY, e.target.checked ? "1" : "0"); if (e.target.checked) maybeAutoBackup(); });
   updateTopDate();
   updateCopyright();
   bindFullscreenButton();
@@ -4114,6 +4199,7 @@ function initAdmin(){
       if (!(cloudAuthReady && cloudAuth)) return alert("تعذر تحميل Firebase Authentication. تحقق من الاتصال بالإنترنت ثم أعد تحميل الصفحة.");
       // جلسة المسؤول تنتهي بإغلاق التبويب (لا تُحفظ في المتصفح بعده)
       await cloudAuth.setPersistence(window.firebase.auth.Auth.Persistence.SESSION);
+      setLastActivity(Date.now());
       const provider = new window.firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       // التحقق من الصلاحية وإظهار لوحة الإعدادات يتمّان داخل handleAuthStateChanged فقط (مصدر واحد للحقيقة).
@@ -4160,6 +4246,7 @@ async function staffLogin(){
   try {
     // الجلسة تنتهي بإغلاق التبويب. التحقق من الدور يتم في handleAuthStateChanged (مصدر واحد للحقيقة).
     await cloudAuth.setPersistence(window.firebase.auth.Auth.Persistence.SESSION);
+    setLastActivity(Date.now());
     await cloudAuth.signInWithEmailAndPassword(email, code);
     pendingLoginCode = code;
     if (codeEl) codeEl.value = "";
@@ -5164,7 +5251,7 @@ async function importCourseDeptFiles(){
   const S = window.UTASStats, all = new Map(), bad = [];
   for (const f of files) {
     try {
-      if (validateExcelFile(f)) { bad.push(f.name); continue; }
+      if (validateExcelFile(f) || await excelContentProblem(f)) { bad.push(f.name); continue; }
       const got = extractCoursesFromWorkbook(XLSX.read(new Uint8Array(await f.arrayBuffer()), { ...XLSX_SAFE_READ_OPTS, sheetRows: 0 }));
       if (!got.size) bad.push(f.name); got.forEach((n, c) => { if (!all.get(c)) all.set(c, n); });
     } catch (err) { console.error(err); bad.push(f.name); }
@@ -5379,11 +5466,21 @@ function validateExcelFile(file){
   if (file.size > MAX_EXCEL_BYTES) return `حجم الملف كبير (${(file.size/1048576).toFixed(1)} م.ب)؛ الحد الأقصى ${MAX_EXCEL_BYTES/1048576} م.ب.`;
   return "";
 }
+// المحتوى لا الاسم: xlsx ملف مضغوط (PK)، وxls القديم (D0CF11E0)، أو جدول نصي/HTML كما تصدّره بعض الأنظمة الجامعية. غير ذلك (PDF، صورة، برنامج) يُرفض.
+async function excelContentProblem(file){
+  try {
+    const b = new Uint8Array(await file.slice(0, 512).arrayBuffer()), is = (...x) => x.every((v, i) => b[i] === v);
+    if (is(0x50, 0x4B, 0x03, 0x04) || is(0xD0, 0xCF, 0x11, 0xE0)) return "";
+    const text = is(0xFF, 0xFE) || is(0xFE, 0xFF) || !b.some(c => c === 0 || (c < 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12));
+    if (text && !is(0x25, 0x50, 0x44, 0x46)) return "";
+  } catch { return "تعذر قراءة الملف."; }
+  return "محتوى الملف ليس ملف Excel.";
+}
 // خيارات قراءة آمنة: بلا صيغ ولا HTML ولا أنماط ولا ماكرو، وبسقف للصفوف.
 const XLSX_SAFE_READ_OPTS = { type:"array", cellDates:false, cellFormula:false, cellHTML:false, cellStyles:false, cellNF:false, sheetStubs:false, bookVBA:false, WTF:false, sheetRows: MAX_EXCEL_ROWS + 60 };
 
-function parseExcelEventFile(file, callback){
-  const problem = validateExcelFile(file);
+async function parseExcelEventFile(file, callback){
+  const problem = validateExcelFile(file) || await excelContentProblem(file);
   if (problem) { alert(problem); return; }
   const reader = new FileReader();
   reader.onerror = () => alert("تعذر قراءة الملف.");

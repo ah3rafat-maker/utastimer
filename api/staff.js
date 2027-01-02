@@ -54,6 +54,6 @@ module.exports = async function (req, res) {
     console.error('staff api error', e && e.code, e && e.message);
     const missing = e && /FIREBASE_SERVICE_ACCOUNT/.test(e.message || '');
     res.statusCode = 500;
-    res.end(JSON.stringify({ ok: false, error: missing ? 'لم يُضبط مفتاح خدمة Firebase على الخادم (FIREBASE_SERVICE_ACCOUNT).' : 'تعذر تنفيذ الطلب على الخادم.', code: missing ? 'no-service-account' : 'server' }));
+    res.end(JSON.stringify({ ok: false, error: missing ? 'خدمة الحسابات غير مهيأة على الخادم.' : 'تعذر تنفيذ الطلب على الخادم.', code: missing ? 'no-service-account' : 'server' }));
   }
 };

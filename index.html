@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>مؤقت الامتحانات النهائية</title>
   <meta name="referrer" content="no-referrer" />
-  <link rel="stylesheet" href="style.css?v=111" />
-  <link rel="stylesheet" href="stats.css?v=111" />
-  <script src="i18n-en.js?v=111"></script>
-  <script src="i18n.js?v=111"></script>
-  <link rel="stylesheet" href="admin.css?v=111" />
-  <link rel="stylesheet" href="lang-en.css?v=111" />
+  <link rel="stylesheet" href="style.css?v=113" />
+  <link rel="stylesheet" href="stats.css?v=113" />
+  <script src="https-only.js?v=113"></script>
+  <script src="i18n-en.js?v=113"></script>
+  <script src="i18n.js?v=113"></script>
+  <link rel="stylesheet" href="admin.css?v=113" />
+  <link rel="stylesheet" href="lang-en.css?v=113" />
 </head>
 <body class="display-page">
   <main id="displayPage" class="display-shell">
@@ -345,6 +346,12 @@
               <p class="soft-note">يعرض هذا القسم آخر العمليات التي تمت داخل صفحة الإعدادات مع التاريخ واسم المستخدم.</p>
               <div id="operationLogList" class="support-hall-table-wrap"></div>
             </section>
+            <section class="admin-card settings-card compact-card">
+              <h2>نسخة احتياطية</h2>
+              <label class="switch-line"><input id="backupAuto" type="checkbox" /> نسخة تلقائية يوميًا عند دخولي من هذا الجهاز</label>
+              <p id="backupStatus" class="soft-note" role="status"></p>
+              <button id="backupBtn" class="primary-btn" type="button">تنزيل نسخة احتياطية</button>
+            </section>
           </section>
 
           <section class="settings-section" data-settings-section="platform" data-perm="manage">
@@ -374,7 +381,7 @@
             <section class="admin-card settings-card compact-card">
               <h2>رمز دخول لجنة الدعم</h2>
               <div class="settings-form-grid two-cols">
-                <label>الرمز الجديد<input id="supportNewCodeInput" type="password" placeholder="8 خانات على الأقل" autocomplete="new-password" minlength="8" /></label>
+                <label>الرمز الجديد<input id="supportNewCodeInput" type="password" placeholder="10 خانات على الأقل" autocomplete="new-password" minlength="10" /></label>
                 <label>تأكيد الرمز الجديد<input id="supportConfirmCodeInput" type="password" placeholder="أعد إدخال الرمز الجديد" autocomplete="new-password" minlength="8" /></label>
               </div>
               <div class="actions-row"><button id="saveSupportCodeBtn" class="primary-btn" type="button">حفظ رمز لجنة الدعم</button></div>
@@ -516,7 +523,7 @@
   </div>
 
   <div id="earlyFinishModal" class="app-modal hidden" role="dialog" aria-modal="true" aria-labelledby="earlyFinishTitle">
-    <div class="modal-card early-finish-modal-card">
+    <div class="modal-card support-modal-card early-finish-modal-card">
       <h2 id="earlyFinishTitle">إنهاء اختبار شعبة</h2>
       <p class="soft-note">اختر الشعبة المطلوب إنهاء اختبارها قبل نهاية الوقت.</p>
       <div id="earlyFinishOptions" class="support-options-grid"></div>
@@ -625,17 +632,17 @@
   <script src="assets/vendor/firebase-app-compat.js"></script>
   <script src="assets/vendor/firebase-firestore-compat.js"></script>
   <script src="assets/vendor/firebase-auth-compat.js"></script>
-  <script src="firebase-config.js?v=111"></script>
+  <script src="firebase-config.js?v=113"></script>
   <script src="assets/vendor/html2canvas.min.js"></script>
-  <script src="note-crypto.js?v=111"></script>
-  <script src="stats-engine.js?v=111"></script>
-  <script src="report-model.js?v=111"></script>
-  <script src="report-html.js?v=111"></script>
-  <script src="report-paginate.js?v=111"></script>
-  <script src="pdf-writer.js?v=111"></script>
-  <script src="report-xlsx.js?v=111"></script>
-  <script src="stats-ui.js?v=111"></script>
-  <script src="course-depts.js?v=111"></script>
-  <script src="app.js?v=111"></script>
+  <script src="note-crypto.js?v=113"></script>
+  <script src="stats-engine.js?v=113"></script>
+  <script src="report-model.js?v=113"></script>
+  <script src="report-html.js?v=113"></script>
+  <script src="report-paginate.js?v=113"></script>
+  <script src="pdf-writer.js?v=113"></script>
+  <script src="report-xlsx.js?v=113"></script>
+  <script src="stats-ui.js?v=113"></script>
+  <script src="course-depts.js?v=113"></script>
+  <script src="app.js?v=113"></script>
 </body>
 </html>

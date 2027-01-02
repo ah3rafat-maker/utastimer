@@ -2,8 +2,10 @@
   "name": "utastimer",
   "private": true,
   "description": "مؤقت الامتحانات النهائية — الواجهة ثابتة؛ المجلد api/ دالة Vercel لإدارة حسابات الأعضاء فقط",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "dependencies": {
-    "firebase-admin": "^13.10.0"
+    "firebase-admin": "^14.7.0"
   }
 }

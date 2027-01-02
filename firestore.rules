@@ -29,12 +29,18 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
 
+    // سقف جلسة الحسابات 12 ساعة من وقت الدخول (بعدها يلزم دخول جديد)
+    function freshLogin() {
+      return !('auth_time' in request.auth.token) || request.auth.token.auth_time * 1000 > request.time.toMillis() - 43200000;
+    }
+
     // مدير النظام: حساب Google موثّق البريد وهو المالك
     function isOwner() {
       return signedIn()
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() == owner();
+        && request.auth.token.email.lower() == owner()
+        && freshLogin();
     }
 
     function staffPath() {
@@ -46,6 +52,7 @@ service cloud.firestore {
       return signedIn()
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.email_verified == true
+        && freshLogin()
         && exists(staffPath())
         && get(staffPath()).data.disabled == false
         && get(staffPath()).data.get('mustChangePassword', false) != true   // رمز مؤقت: لا صلاحية لأي بيانات حتى يغيّره صاحبه (دالة الخادم changePassword)

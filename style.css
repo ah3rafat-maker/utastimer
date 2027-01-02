@@ -2348,3 +2348,9 @@ body.admin-mode{padding-bottom:0}
 .hall-msg-auto label:not(.switch-line){display:flex!important;flex-direction:row!important;align-items:center;gap:8px;margin:0!important}
 .hall-msg-auto input[type=number]{width:72px!important}.hall-msg-auto select{width:auto!important;min-width:130px}
 .hall-msg-auto [data-tone-play]{min-height:0!important;padding:8px 14px!important}
+/* إنهاء اختبار شعبة: بنفس تنسيق نافذة الاستدعاء */
+#earlyFinishModal .soft-note{text-align:center;margin:16px 0 18px}
+#earlyFinishModal:has(#earlyFinishConfirm:not(.hidden)) .soft-note{display:none}
+#earlyFinishConfirm .support-question{margin:24px 0 0;text-align:center;font-size:clamp(18px,1.5vw,28px)!important;font-weight:700;line-height:1.6}
+#earlyFinishConfirm:not(.hidden)+.modal-actions{display:none}
+#earlyFinishConfirm .modal-actions{margin-top:22px}

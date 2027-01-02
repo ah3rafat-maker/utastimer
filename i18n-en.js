@@ -2493,6 +2493,58 @@ window.UTASI18N_EN = [
 "Very soft"
 ],
 [
+"نسخة احتياطية",
+"Backup"
+],
+[
+"نسخة تلقائية يوميًا عند دخولي من هذا الجهاز",
+"Automatic daily backup when I sign in on this device"
+],
+[
+"تنزيل نسخة احتياطية",
+"Download backup"
+],
+[
+"جارٍ تجهيز النسخة الاحتياطية…",
+"Preparing the backup…"
+],
+[
+"تعذر إنشاء النسخة الاحتياطية.",
+"Could not create the backup."
+],
+[
+"آخر نسخة على هذا الجهاز: {} — {}",
+"Last backup on this device: {} — {}"
+],
+[
+"لا توجد نسخة على هذا الجهاز بعد.",
+"No backup on this device yet."
+],
+[
+"محتوى الملف ليس ملف Excel.",
+"The file content is not an Excel file."
+],
+[
+"الرمز ضعيف: أضف حروفًا مع الأرقام.",
+"Weak code: add letters to the numbers."
+],
+[
+"رمز لجنة الدعم يجب ألا يقل عن 10 خانات (الرموز القصيرة يمكن تخمينها بسهولة).",
+"The support committee code must be at least 10 characters (short codes are easy to guess)."
+],
+[
+"انتهت مدة الجلسة (12 ساعة). سجّل الدخول من جديد.",
+"The session has reached its 12-hour limit. Please sign in again."
+],
+[
+"انتهت الجلسة لعدم النشاط. سجّل الدخول من جديد.",
+"The session ended due to inactivity. Please sign in again."
+],
+[
+"10 خانات على الأقل",
+"At least 10 characters"
+],
+[
 "— عامّ للفترة —",
 "— General for the period —"
 ],

@@ -327,3 +327,9 @@ test('api/staff.js: طلب الفحص المسبق (OPTIONS) من أصل مدر�
   const none = await callApi({ method: 'OPTIONS', headers: { origin: 'https://apps.univ.edu.om', host: 'utastimer.vercel.app' } });
   assert.equal(none.status, 403, 'بلا ALLOWED_ORIGINS لا يُسمح بأي موقع آخر');
 });
+
+test('سقف الجلسة 12 ساعة: رمز دخول أقدم من ذلك يُرفض', async () => {
+  const e = makeEnv(); const old = e.addTok('old-owner', OWNER_EMAIL, 'google.com', { auth_time: 1799999000 - 13 * 3600 });
+  assert.equal((await e.call(old, { action: 'list' })).status, 403);
+  assert.notEqual((await e.call(e.ownerTok, { action: 'list' })).status, 403);
+});
